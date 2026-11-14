@@ -20,6 +20,7 @@ import { gymMakeup, stepsHit } from './makeup'
 import { nextType as rotationNext, rotationState, PPL_LABEL } from './rotation'
 import { phaseSplit, phaseIntensity } from './phase'
 import { sessionForDate, templateFor } from './schedule'
+import { recommendProgression, prescriptionFor } from './progression'
 import { recoveryState } from './sleep'
 
 // ---- libraries --------------------------------------------------------------
@@ -390,7 +391,13 @@ function lastPerformed(state, exId, todayIso) {
     // Bodyweight lifts (pull-ups) count by reps alone — the "weight" is optional
     // added load, so a real set can carry weight 0/blank.
     const bw = EXERCISES[exId]?.bodyweight
-    const sets = (ex?.sets || []).filter((s) => s.reps > 0 && (bw || s.weight > 0))
+    // Attach per-set RIR for the engine. New sessions store set.rir; older ones
+    // carried a single exercise-level ex.rir — fall back to that so history
+    // still feeds effort-aware progression. Null when neither exists.
+    const exRir = Number.isFinite(ex?.rir) ? ex.rir : null
+    const sets = (ex?.sets || [])
+      .filter((s) => s.reps > 0 && (bw || s.weight > 0))
+      .map((s) => ({ weight: s.weight, reps: s.reps, rir: Number.isFinite(s.rir) ? s.rir : exRir }))
     if (sets.length) return sets
   }
   return null
@@ -401,40 +408,16 @@ function lastPerformed(state, exId, todayIso) {
 // repLow. No history => blank weight, scaffold reps, a first-time note.
 export function targetFor(state, exId, todayIso, phase = null) {
   const ex = EXERCISES[exId]
-  const last = lastPerformed(state, exId, todayIso)
+  const last = lastPerformed(state, exId, todayIso) // [{weight,reps,rir}] or null
+  // One brain for the decision: the centralized double-progression engine reads
+  // ALL working sets + their RIR (not just the top set) and returns the move.
+  const rx = prescriptionFor(ex)
+  const rec = recommendProgression(last || [], rx)
   let std
-  if (!last) {
-    std = { weight: ex.bodyweight ? 0 : null, reps: ex.repLow, sets: ex.sets, first: true,
-      note: ex.bodyweight
-        ? 'First time on record — do as many clean reps as you can and we build from there.'
-        : 'First time on record — log the weight you work with and we build from here.' }
+  if (rec.action === 'insufficient') {
+    std = { weight: ex.bodyweight ? 0 : null, reps: ex.repLow, sets: ex.sets, first: true, note: rec.message }
   } else {
-    // Anchor on the heaviest working set (handles ramping sets like 40→55→70,
-    // where the most-reps set is the lightest). Tie-break by reps.
-    const top = last.reduce((a, b) => (((b.weight || 0) > (a.weight || 0)) || ((b.weight || 0) === (a.weight || 0) && (b.reps || 0) > (a.reps || 0)) ? b : a))
-    const topWeight = top.weight || 0
-    const topReps = top.reps || 0
-    if (ex.bodyweight) {
-      // Progress reps at bodyweight up to the rep cap, THEN start adding load.
-      const added = topWeight > 0 ? ` +${topWeight} lb` : ''
-      if (topReps >= ex.repHigh) {
-        std = { weight: topWeight + ex.inc, reps: ex.repLow, sets: ex.sets,
-          note: `Last: ${topReps} clean reps${added} — strong. Add ${ex.inc} lb and build the reps back up.` }
-      } else {
-        const goalReps = Math.min(ex.repHigh, topReps + 1)
-        std = { weight: topWeight, reps: goalReps, sets: ex.sets,
-          note: topWeight > 0
-            ? `Last: ${topReps} reps${added}. Beat it — get ${goalReps}.`
-            : `Last: ${topReps} bodyweight reps. Beat it — get ${goalReps}.` }
-      }
-    } else if (topReps >= ex.repHigh) {
-      std = { weight: topWeight + ex.inc, reps: ex.repLow, sets: ex.sets,
-        note: `Last top set: ${topReps} reps at ${topWeight} lb — top of the range. Up to ${topWeight + ex.inc} lb, back to ${ex.repLow} reps.` }
-    } else {
-      const goalReps = Math.min(ex.repHigh, topReps + 1)
-      std = { weight: topWeight, reps: goalReps, sets: ex.sets,
-        note: `Last top set: ${topReps} reps at ${topWeight} lb. Beat it — ${goalReps} reps at ${topWeight} lb.` }
-    }
+    std = { weight: rec.weight, reps: rec.reps, sets: ex.sets, note: rec.message, action: rec.action }
   }
   return phase ? applyPhaseTarget(ex, std, phase) : std
 }
@@ -477,7 +460,7 @@ function applyPhaseTarget(ex, std, phase) {
 export function prefillSets(state, exId, todayIso, target, phase) {
   const n = target.sets || 3
   if (phase && (phase.deload || phase.heavy)) {
-    return Array.from({ length: n }, () => ({ weight: target.weight, reps: null, done: false }))
+    return Array.from({ length: n }, () => ({ weight: target.weight, reps: null, rir: null, done: false }))
   }
   const prev = lastPerformed(state, exId, todayIso) // ascending ramp from last time
   return Array.from({ length: n }, (_, i) => {
@@ -485,7 +468,7 @@ export function prefillSets(state, exId, todayIso, target, phase) {
     const w = isTop
       ? target.weight // top set chases the new max (weight or +rep)
       : (prev && prev.length ? (prev[i]?.weight ?? prev[prev.length - 1].weight) : target.weight)
-    return { weight: w, reps: null, done: false }
+    return { weight: w, reps: null, rir: null, done: false }
   })
 }
 
@@ -571,10 +554,13 @@ export function buildSession(state, todayIso, opts = {}) {
     const meta = EXERCISES[id]
     let target = targetFor(state, id, todayIso, phase)
     if (easeOff) target = easeTarget(state, id, todayIso, target)
+    const rx = prescriptionFor(meta, { repLow: target.repLow, repHigh: target.repHigh, sets: target.sets })
     const ex = {
       id, name: meta.name, muscle: meta.muscle, role: meta.role, db: !!meta.db, bodyweight: !!meta.bodyweight,
       // rep range shown reflects the phase (heavy week => low reps)
       repLow: target.repLow ?? meta.repLow, repHigh: target.repHigh ?? meta.repHigh, inc: meta.inc,
+      // per-exercise prescription: target RIR band + recommended rest (role-based)
+      rirMin: rx.rirMin, rirMax: rx.rirMax, restSec: rx.restSec,
       emphasized: (meta.emph || []).includes(emphasis),
       cue: cueFor(id), rir: null, // form/intent cue + reps-in-reserve (effort)
       target,
@@ -700,13 +686,16 @@ function labelFor(part) {
 // status:'scheduled' marks it not-started; buildSession surfaces it and the gate's
 // Start button flips it to 'active'. The target RIR (1–2) rides on the session
 // effort line + each exercise note; actual RIR is logged per set as usual.
+// Per-exercise prescription — the editable source of truth for how each lift is
+// run: working sets, rep window, target reps-in-reserve band, recommended rest,
+// and the load increment. NOT hardcoded globally: each exercise carries its own.
 const ARM_DAY_PLAN = [
-  { id: 'db_curl', sets: 3, repLow: 8, repHigh: 12 },          // Incline Dumbbell Curls — Biceps
-  { id: 'preacher_curl', sets: 3, repLow: 10, repHigh: 15 },   // Preacher Curls — Biceps
-  { id: 'overhead_ext', sets: 3, repLow: 10, repHigh: 15 },    // Overhead Cable Extensions — Triceps
-  { id: 'triceps_pushdown', sets: 3, repLow: 8, repHigh: 12 }, // Cable Triceps Pushdowns — Triceps
-  { id: 'reverse_curl', sets: 2, repLow: 10, repHigh: 15 },    // Reverse EZ-Bar Curls — Forearms
-  { id: 'wrist_curl', sets: 2, repLow: 12, repHigh: 20 },      // Wrist Curls — Forearms
+  { id: 'db_curl', sets: 3, repLow: 8, repHigh: 12, rirMin: 1, rirMax: 2, restSec: 120 },          // Incline DB Curls — Biceps
+  { id: 'preacher_curl', sets: 3, repLow: 10, repHigh: 15, rirMin: 1, rirMax: 2, restSec: 120 },   // Preacher Curls — Biceps
+  { id: 'overhead_ext', sets: 3, repLow: 10, repHigh: 15, rirMin: 1, rirMax: 2, restSec: 105 },    // Overhead Cable Ext — Triceps
+  { id: 'triceps_pushdown', sets: 3, repLow: 8, repHigh: 12, rirMin: 1, rirMax: 2, restSec: 105 }, // Triceps Pushdowns — Triceps
+  { id: 'reverse_curl', sets: 2, repLow: 10, repHigh: 15, rirMin: 1, rirMax: 2, restSec: 90 },     // Reverse EZ-Bar Curls — Forearms
+  { id: 'wrist_curl', sets: 2, repLow: 12, repHigh: 20, rirMin: 1, rirMax: 2, restSec: 75 },       // Wrist Curls — Forearms
 ]
 export function buildArmDaySession(state, dateIso) {
   const exercises = ARM_DAY_PLAN.map((spec) => {
@@ -714,13 +703,15 @@ export function buildArmDaySession(state, dateIso) {
     // Real history-derived weight if this lift has been logged before, else blank.
     const hist = targetFor(state, spec.id, dateIso, null)
     const weight = hist && !hist.first && hist.weight != null ? hist.weight : null
-    const note = `${spec.repLow}–${spec.repHigh} reps per set at about 1–2 reps in reserve. Hold the weight and work toward ${spec.repHigh}; once every set reaches ${spec.repHigh} at 1–2 RIR with clean form, add the smallest increment and build back up from ${spec.repLow}. If you can't make ${spec.repLow} at that effort, drop the weight.`
+    const note = `${spec.repLow}–${spec.repHigh} reps per set at about ${spec.rirMin}–${spec.rirMax} reps in reserve. Hold the weight and work toward ${spec.repHigh}; once every set reaches ${spec.repHigh} at ${spec.rirMin}–${spec.rirMax} RIR with clean form, add the smallest increment and build back up from ${spec.repLow}. If you can't make ${spec.repLow} at that effort, drop the weight.`
+    const prescription = { sets: spec.sets, repLow: spec.repLow, repHigh: spec.repHigh, rirMin: spec.rirMin, rirMax: spec.rirMax, restSec: spec.restSec, inc: meta.inc }
     return {
       id: spec.id, name: meta.name, muscle: meta.muscle, role: meta.role, db: !!meta.db, bodyweight: !!meta.bodyweight,
       repLow: spec.repLow, repHigh: spec.repHigh, inc: meta.inc,
+      rirMin: spec.rirMin, rirMax: spec.rirMax, restSec: spec.restSec, prescription,
       emphasized: false, cue: cueFor(spec.id), rir: null,
-      target: { weight, reps: spec.repLow, sets: spec.sets, repLow: spec.repLow, repHigh: spec.repHigh, first: weight == null, note },
-      sets: Array.from({ length: spec.sets }, () => ({ weight, reps: null, done: false })),
+      target: { weight, reps: spec.repLow, sets: spec.sets, repLow: spec.repLow, repHigh: spec.repHigh, rirMin: spec.rirMin, rirMax: spec.rirMax, first: weight == null, note },
+      sets: Array.from({ length: spec.sets }, () => ({ weight, reps: null, rir: null, done: false })),
     }
   })
   return {

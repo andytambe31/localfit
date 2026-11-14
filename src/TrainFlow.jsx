@@ -2,6 +2,26 @@ import { createPortal } from 'react-dom'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { buildSession, estimateSessionMinutes, targetFor, prefillSets, swapOptions, coachingFor, EXERCISES } from './train'
 import { buildWorkoutPrompt, parseWorkoutPlan, buildAiSession } from './workoutAI'
+import { exerciseComplete, nextIncompleteSet, workoutSummary, setFeedback, exerciseSummary } from './workout'
+
+// Heaviest clean working set on record for a lift BEFORE a given day — the
+// baseline a PR must beat. Only finished sessions count; today is excluded by
+// the caller passing today's date. Null when there's no prior history (so the
+// completion screen never claims a PR without evidence).
+function bestBefore(state, exId, beforeIso) {
+  const days = state.days || {}
+  let top = null
+  for (const date of Object.keys(days)) {
+    if (date >= beforeIso) continue
+    const sess = days[date].workout?.session
+    if (!sess || sess.status !== 'done') continue
+    const ex = sess.exercises?.find((e) => e.id === exId)
+    for (const s of ex?.sets || []) {
+      if (s.reps > 0 && s.weight > 0 && (!top || s.weight > top.weight)) top = { weight: s.weight }
+    }
+  }
+  return top
+}
 
 // On resume, re-derive targets for exercises you haven't logged yet, so a session
 // built before a data change / fix picks up the right pre-filled weights. Exercises
@@ -170,18 +190,64 @@ export default function TrainFlow({ dateIso, state, hour = 0, minute = 0, onPers
 
   // ---- completion -----------------------------------------------------------
   if (onDone || stage === 'done') {
-    const totalSets = session.exercises.reduce((n, e) => n + e.sets.filter((s) => s.done).length, 0)
-    const beaten = session.exercises.filter((e) => e.target && !e.target.first && e.sets.some((s) => s.done)).length
+    // One rollup from the shared engine: totals, per-exercise next-move buckets,
+    // and PRs — PRs only where today's top set beat recorded history (no history,
+    // no PR claimed). Sandbox runs never read/claim real history.
+    const sum = workoutSummary(session, sandbox ? null : (id) => bestBefore(state, id, dateIso))
     const mins = session.completedTs && session.startedTs ? Math.round((session.completedTs - session.startedTs) / 60000) : null
     return (
       <Takeover closing={closing}>
-        <div className="flex flex-1 flex-col items-center justify-center px-8 text-center fade-in">
-          <p className="text-[11px] uppercase tracking-[0.22em] text-[#9aa581]">{session.label} complete</p>
-          <h2 className="font-display mt-3 text-[30px] font-semibold leading-tight text-[#f4f1e8]">{sandbox ? 'Sandbox done.' : 'Logged. Well done.'}</h2>
-          <p className="mt-4 text-[15px] leading-relaxed text-[#cfccba]">
-            {totalSets} working sets{mins != null ? ` · ${mins} min` : ''}.{beaten > 0 ? ` You beat last time on ${beaten} lift${beaten > 1 ? 's' : ''}.` : ''}
-          </p>
-          <p className="mt-3 text-[13px] text-[#8c9472]">{sandbox ? 'Sandbox run — nothing was saved or counted. Tailor again or start it for real when you\'re ready.' : "It's all saved — your numbers carry to next session."}</p>
+        <div className="flex-1 overflow-y-auto px-7 pt-10 pb-4 fade-in">
+          <p className="text-center text-[11px] uppercase tracking-[0.22em] text-[#9aa581]">{session.label} complete</p>
+          <h2 className="font-display mt-3 text-center text-[30px] font-semibold leading-tight text-[#f4f1e8]">{sandbox ? 'Sandbox done.' : 'Logged. Well done.'}</h2>
+
+          {/* Totals row */}
+          <div className="mt-6 grid grid-cols-3 gap-2">
+            <Stat n={sum.exercisesCompleted} label="exercises" />
+            <Stat n={sum.totalSets} label="working sets" />
+            <Stat n={sum.totalReps} label="total reps" />
+          </div>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <Stat n={sum.totalVolume.toLocaleString()} label="lb total volume" />
+            <Stat n={mins != null ? `${mins}` : '—'} label="minutes" />
+          </div>
+
+          {/* PRs — only shown when backed by history */}
+          {sum.prs.length > 0 && (
+            <div className="mt-4 rounded-2xl border border-[#4a5f32] bg-[#2d3a22] px-4 py-3">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#bcd39a]">Heaviest on record</p>
+              {sum.prs.map((p) => (
+                <p key={p.id} className="mt-1 text-[13.5px] leading-snug text-[#dfe6cf]">{p.name} — <span className="font-semibold text-[#e7f3df]">{p.weight} lb</span> <span className="text-[#9aa581]">(prev {p.prev} lb)</span></p>
+              ))}
+            </div>
+          )}
+
+          {/* Progression opportunities */}
+          {sum.increases.length > 0 && (
+            <div className="mt-4 rounded-2xl border border-[#3a4a2c] bg-[#2b3422] px-4 py-3">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#9aa581]">Ready to add load next time</p>
+              {sum.increases.map((e) => (
+                <p key={e.id} className="mt-1 text-[13.5px] leading-snug text-[#dfe6cf]">{e.name} — <span className="font-semibold">{e.nextWeight} lb</span>, rebuild from {e.nextReps} reps</p>
+              ))}
+            </div>
+          )}
+
+          {/* Holds / reductions — plain, non-punitive */}
+          {sum.reductions.length > 0 && (
+            <div className="mt-3 rounded-2xl border border-[#5a4f2c] bg-[#322d1d] px-4 py-3">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#e3d9b4]">Ease the load next time</p>
+              {sum.reductions.map((e) => (
+                <p key={e.id} className="mt-1 text-[13.5px] leading-snug text-[#e3d9b4]">{e.name} — to {e.nextWeight} lb, stay in range</p>
+              ))}
+            </div>
+          )}
+          {sum.holds.length > 0 && (
+            <p className="mt-3 text-[13px] leading-relaxed text-[#8c9472]">
+              Holding weight and building reps on {sum.holds.map((e) => e.name).join(', ')}.
+            </p>
+          )}
+
+          <p className="mt-4 text-center text-[13px] text-[#8c9472]">{sandbox ? 'Sandbox run — nothing was saved or counted. Tailor again or start it for real when you\'re ready.' : "It's all saved — your numbers carry to next session."}</p>
         </div>
         <div className="shrink-0 px-6 pb-8">
           <button onClick={() => { commit((s) => { s.status = 'done'; s.completedTs = s.completedTs || Date.now(); return s }); leave(onClose) }}
@@ -210,7 +276,7 @@ export default function TrainFlow({ dateIso, state, hour = 0, minute = 0, onPers
       )}
 
       {item?.kind === 'exercise' && (
-        <ExerciseCard ex={item.data} effort={session.effort}
+        <ExerciseCard key={item.ref} ex={item.data} effort={session.effort}
           onPrev={cursor > 0 ? () => goto(cursor - 1) : null}
           onNext={() => goto(cursor + 1)}
           onSet={(setIdx, field, value) => commit((s) => {
@@ -226,7 +292,7 @@ export default function TrainFlow({ dateIso, state, hour = 0, minute = 0, onPers
             if (set.done && set.weight == null) set.weight = s.exercises[item.ref].target?.weight ?? null
             return s
           })}
-          onRIR={(v) => commit((s) => { s.exercises[item.ref].rir = v; return s })} />
+          onSetRIR={(setIdx, rir) => commit((s) => { s.exercises[item.ref].sets[setIdx].rir = rir; return s })} />
       )}
 
       {item?.kind === 'stretch' && (
@@ -343,7 +409,7 @@ function SessionHeader({ session, cursor, total, onFinish }) {
 }
 
 // ---- exercise card: pre-filled target + per-set logging ---------------------
-function ExerciseCard({ ex, effort, onPrev, onNext, onSet, onToggle, onRIR }) {
+function ExerciseCard({ ex, effort, onPrev, onNext, onSet, onToggle, onSetRIR }) {
   const t = ex.target || {}
   const guide = coachingFor(ex.id)
   const [showGuide, setShowGuide] = useState(true)
@@ -355,7 +421,31 @@ function ExerciseCard({ ex, effort, onPrev, onNext, onSet, onToggle, onRIR }) {
     set.weight != null && set.weight > 0 && set.weight < t.weight * 0.6 && !lowOk[i]
   // Reinforcement: did a completed set meet/beat the target (weight & reps)?
   const beaten = !t.first && ex.sets.some((s) => s.done && s.reps && s.reps >= (t.reps || 0) && (s.weight || 0) >= (t.weight || 0))
-  const RIR = [0, 1, 2, 3, '4+']
+
+  // Set-level focus: which set is "up next", how many are done, and whether the
+  // whole exercise has auto-completed.
+  const total = ex.sets.length
+  const nextIdx = nextIncompleteSet(ex) // -1 when every set is done
+  const doneCount = ex.sets.filter((s) => s.done).length
+  const complete = exerciseComplete(ex)
+  const rirMin = ex.rirMin ?? t.rirMin ?? 1
+  const rirMax = ex.rirMax ?? t.rirMax ?? 2
+  const restSec = ex.restSec ?? (ex.role === 'compound' ? 150 : 105)
+
+  // Rest timer: auto-arm when a new set is logged and more sets remain. Tracks
+  // the index of the set that just completed, so the timer sits under it; it's
+  // non-blocking (you can still edit sets while it runs) and dismissible.
+  const lastDoneIdx = ex.sets.reduce((acc, s, i) => (s.done ? i : acc), -1)
+  const [restIdx, setRestIdx] = useState(null)
+  const prevDone = useRef(doneCount)
+  useEffect(() => {
+    if (doneCount > prevDone.current && doneCount < total) setRestIdx(lastDoneIdx)
+    prevDone.current = doneCount
+  }, [doneCount, total, lastDoneIdx])
+
+  // End-of-exercise read from the shared engine (transparent, non-guaranteed).
+  const summary = complete ? exerciseSummary(ex) : null
+
   return (
     <Card onPrev={onPrev} onNext={onNext}>
       <div className="flex items-center gap-2">
@@ -366,6 +456,15 @@ function ExerciseCard({ ex, effort, onPrev, onNext, onSet, onToggle, onRIR }) {
         {beaten && <span className="rounded-full bg-[#3d6a32] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#e7f3df]">Beat last time</span>}
       </div>
       <h2 className="mt-2 font-display text-[28px] font-semibold leading-[1.12] text-[#f4f1e8]">{ex.name}</h2>
+
+      {/* Set-level focus line + prescription at a glance */}
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-[#9aa581]">
+        <span className="font-semibold text-[#dfe6cf]">{complete ? `All ${total} sets done` : `Set ${Math.min(nextIdx + 1, total)} of ${total}`}</span>
+        <span>· {ex.repLow}–{ex.repHigh} reps</span>
+        <span>· {rirMin}–{rirMax} RIR</span>
+        {t.weight != null && <span>· {t.weight} lb{ex.db ? ' / DB' : ''}</span>}
+      </div>
+
       <p className="mt-2 text-[14px] leading-relaxed text-[#9aa581]">{t.note}</p>
       {ex.cue && <p className="mt-3 rounded-xl border border-[#3a4230] bg-[#272d20] px-3 py-2 text-[13px] leading-snug text-[#cfccba]"><span className="font-semibold text-[#9aa581]">Cue · </span>{ex.cue}</p>}
       {ex.finisher && ex.finisherNote && <p className="mt-2 rounded-xl border border-[#5a4526] bg-[#33291c] px-3 py-2 text-[13px] leading-snug text-[#e6d3b0]"><span className="font-semibold text-[#d3a860]">Finisher · </span>{ex.finisherNote}</p>}
@@ -400,45 +499,96 @@ function ExerciseCard({ ex, effort, onPrev, onNext, onSet, onToggle, onRIR }) {
       {ex.bodyweight && <p className="mt-2 rounded-xl border border-[#3a4a2c] bg-[#2b3422] px-3 py-2 text-[13px] leading-snug text-[#dfe6cf]"><span className="font-semibold text-[#9aa581]">Bodyweight · </span>log your reps; leave weight blank unless you clip on added plates.</p>}
       {ex.db && <p className="mt-2 rounded-xl border border-[#5a4f2c] bg-[#322d1d] px-3 py-2 text-[13px] leading-snug text-[#e3d9b4]"><span className="font-semibold">Log one dumbbell · </span>enter the weight of a single dumbbell, not both added together.</p>}
 
-      <div className="mt-4 space-y-2">
-        {ex.sets.map((set, i) => (
-          <div key={i}>
-            <div className={`flex items-center gap-2.5 rounded-2xl border px-3 py-2.5 ${set.done ? 'border-[#5b6a44] bg-[#2c3522]' : 'border-[#3a4230] bg-[#272d20]'}`}>
-              <span className="w-10 shrink-0 text-[12px] uppercase tracking-wider text-[#8c9472]">Set {i + 1}</span>
-              <SetInput value={set.weight} placeholder={t.weight != null ? String(t.weight) : 'lb'} unit="lb" onChange={(v) => onSet(i, 'weight', v)} />
-              <SetInput value={set.reps} placeholder={t.reps != null ? String(t.reps) : 'reps'} unit="reps" onChange={(v) => onSet(i, 'reps', v)} />
-              <button onClick={() => onToggle(i)} aria-label="Mark set done"
-                className={`ml-auto grid h-9 w-9 shrink-0 place-items-center rounded-full border ${set.done ? 'border-[#7d8a5f] bg-[#3d4a32]' : 'border-[#4a5238]'}`}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={set.done ? '#f4f1e8' : '#6f7857'} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
-              </button>
-            </div>
-            {isLowLoad(set, i) && (
-              <div className="mt-1.5 flex items-center gap-2 rounded-xl border border-[#5a4f2c] bg-[#322d1d] px-3 py-2">
-                <span className="min-w-0 flex-1 text-[12px] leading-snug text-[#e3d9b4]">{set.weight} lb is well under your usual {t.weight} — deliberate, or a mislog?</span>
-                <button onClick={() => setLowOk((m) => ({ ...m, [i]: true }))} className="shrink-0 rounded-full bg-[#3d4a32] px-3 py-1 text-[11px] font-semibold text-[#f4f1e8]">Deliberate</button>
-                <button onClick={() => onSet(i, 'weight', null)} className="shrink-0 rounded-full border border-[#5a4f2c] px-3 py-1 text-[11px] font-semibold text-[#e3d9b4]">Clear</button>
+      <div className="mt-4 space-y-2.5">
+        {ex.sets.map((set, i) => {
+          const isCurrent = i === nextIdx
+          const fb = set.done && Number.isFinite(set.rir) ? setFeedback(ex, set.rir) : null
+          return (
+            <div key={i} className={`rounded-2xl border px-3 py-2.5 ${set.done ? 'border-[#5b6a44] bg-[#2c3522]' : isCurrent ? 'border-[#7d8a5f] bg-[#2a3120]' : 'border-[#3a4230] bg-[#272d20]'}`}>
+              <div className="flex items-center gap-2.5">
+                <span className="w-10 shrink-0 text-[12px] uppercase tracking-wider text-[#8c9472]">Set {i + 1}</span>
+                <SetInput value={set.weight} placeholder={t.weight != null ? String(t.weight) : 'lb'} unit="lb" onChange={(v) => onSet(i, 'weight', v)} />
+                <SetInput value={set.reps} placeholder={t.reps != null ? String(t.reps) : 'reps'} unit="reps" onChange={(v) => onSet(i, 'reps', v)} />
+                <button onClick={() => onToggle(i)} aria-label="Mark set done"
+                  className={`ml-auto grid h-9 w-9 shrink-0 place-items-center rounded-full border ${set.done ? 'border-[#7d8a5f] bg-[#3d4a32]' : 'border-[#4a5238]'}`}>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={set.done ? '#f4f1e8' : '#6f7857'} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
+                </button>
               </div>
-            )}
-          </div>
-        ))}
-      </div>
-      <p className="mt-2 text-[11px] text-[#8c9472]">Type your weight and reps — the set logs itself once reps are in.</p>
 
-      <div className="mt-3 rounded-2xl border border-[#3a4230] bg-[#272d20] px-3 py-2.5">
-        <div className="flex items-center justify-between">
-          <span className="text-[12px] text-[#8c9472]">Reps left in the tank?</span>
-          <div className="flex gap-1.5">
-            {RIR.map((v, idx) => (
-              <button key={idx} onClick={() => onRIR(idx)}
-                className={`grid h-7 w-7 place-items-center rounded-full text-[12px] font-semibold ${ex.rir === idx ? 'bg-[#3d4a32] text-[#f4f1e8]' : 'bg-[#333b28] text-[#9aa581]'}`}>{v}</button>
-            ))}
-          </div>
+              {/* Per-set RIR — reps left in reserve, shown once the set is logged or current */}
+              {(set.done || isCurrent) && (
+                <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 border-t border-[#3a4230]/60 pt-2">
+                  <span className="text-[11px] text-[#8c9472]">Reps in reserve</span>
+                  <div className="flex gap-1">
+                    {[0, 1, 2, 3, 4, 5].map((v) => (
+                      <button key={v} onClick={() => onSetRIR(i, v)} aria-label={`RIR ${v}`}
+                        className={`grid h-7 w-7 place-items-center rounded-full text-[12px] font-semibold ${set.rir === v ? 'bg-[#3d4a32] text-[#f4f1e8]' : 'bg-[#333b28] text-[#9aa581] active:scale-95'}`}>{v === 5 ? '5+' : v}</button>
+                    ))}
+                  </div>
+                  <span className="text-[11px] text-[#6f7857]">target {rirMin}–{rirMax}</span>
+                </div>
+              )}
+              {fb && (
+                <p className={`mt-1.5 text-[11.5px] leading-snug ${fb.tier === 'within' ? 'text-[#a9c07f]' : 'text-[#e3d9b4]'}`}>{fb.message}</p>
+              )}
+
+              {isLowLoad(set, i) && (
+                <div className="mt-1.5 flex items-center gap-2 rounded-xl border border-[#5a4f2c] bg-[#322d1d] px-3 py-2">
+                  <span className="min-w-0 flex-1 text-[12px] leading-snug text-[#e3d9b4]">{set.weight} lb is well under your usual {t.weight} — deliberate, or a mislog?</span>
+                  <button onClick={() => setLowOk((m) => ({ ...m, [i]: true }))} className="shrink-0 rounded-full bg-[#3d4a32] px-3 py-1 text-[11px] font-semibold text-[#f4f1e8]">Deliberate</button>
+                  <button onClick={() => onSet(i, 'weight', null)} className="shrink-0 rounded-full border border-[#5a4f2c] px-3 py-1 text-[11px] font-semibold text-[#e3d9b4]">Clear</button>
+                </div>
+              )}
+
+              {/* Rest timer — armed when THIS set was just completed and more remain */}
+              {restIdx === i && set.done && (
+                <RestTimer seconds={restSec} onDone={() => setRestIdx(null)} onSkip={() => setRestIdx(null)} />
+              )}
+            </div>
+          )
+        })}
+      </div>
+      <p className="mt-2 text-[11px] text-[#8c9472]">Enter weight and reps — the set logs itself once reps are in — then tap how many clean reps you had left.</p>
+
+      {/* Exercise auto-complete summary: what the sets earned + the next move */}
+      {summary && (
+        <div className="mt-3 rounded-2xl border border-[#4a5f32] bg-[#2b3422] px-4 py-3">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#bcd39a]">{summary.headline}</p>
+          <p className="mt-1 text-[13.5px] leading-snug text-[#dfe6cf]">{summary.message}</p>
         </div>
-        {effort && <p className="mt-1.5 text-[11px] leading-snug text-[#8c9472]">Aim for <span className="font-semibold text-[#9aa581]">{effort.rirTarget} in reserve</span> this week — that last rep should be tough but clean, not a grind.</p>}
-      </div>
+      )}
 
-      <Advance onClick={onNext} label="Next exercise" />
+      <Advance onClick={onNext} label={complete ? 'Next exercise' : doneCount > 0 ? 'Next exercise' : 'Skip for now'} />
     </Card>
+  )
+}
+
+// Rest timer between sets — compounds rest longer than isolation. Counts down
+// from the prescribed rest; non-blocking (you can keep editing sets), with
+// pause/resume, +30s, and skip. Reuses the StretchCard countdown pattern.
+function RestTimer({ seconds, onDone, onSkip }) {
+  const [left, setLeft] = useState(seconds)
+  const [paused, setPaused] = useState(false)
+  const ref = useRef(null)
+  useEffect(() => {
+    if (paused) return
+    ref.current = setInterval(() => setLeft((l) => {
+      if (l <= 1) { clearInterval(ref.current); onDone?.(); return 0 }
+      return l - 1
+    }), 1000)
+    return () => clearInterval(ref.current)
+  }, [paused])
+  const mm = Math.floor(left / 60), ss = left % 60
+  return (
+    <div className="mt-2 flex items-center gap-2 rounded-xl border border-[#3a4a2c] bg-[#242e1b] px-3 py-2">
+      <span className="text-[11px] uppercase tracking-wider text-[#8c9472]">Rest</span>
+      <span className="font-mono text-[18px] font-semibold tabular-nums text-[#f4f1e8]">{mm}:{String(ss).padStart(2, '0')}</span>
+      <div className="ml-auto flex items-center gap-1.5">
+        <button onClick={() => setLeft((l) => l + 30)} className="rounded-full bg-[#333b28] px-2.5 py-1 text-[11px] font-semibold text-[#9aa581] active:scale-95">+30s</button>
+        <button onClick={() => setPaused((p) => !p)} className="rounded-full bg-[#333b28] px-2.5 py-1 text-[11px] font-semibold text-[#9aa581] active:scale-95">{paused ? 'Resume' : 'Pause'}</button>
+        <button onClick={onSkip} className="rounded-full bg-[#3d4a32] px-2.5 py-1 text-[11px] font-semibold text-[#f4f1e8] active:scale-95">Skip</button>
+      </div>
+    </div>
   )
 }
 
@@ -527,6 +677,15 @@ function Advance({ onClick, label }) {
 }
 function Tag({ children }) {
   return <span className="mb-3 inline-flex w-fit rounded-full bg-[#3d4a32] px-3 py-1 text-[11px] font-medium uppercase tracking-wider text-[#dfe4cf]">{children}</span>
+}
+// A single stat tile for the completion rollup.
+function Stat({ n, label }) {
+  return (
+    <div className="rounded-2xl border border-[#3a4230] bg-[#272d20] px-3 py-3 text-center">
+      <div className="font-display text-[24px] font-semibold tabular-nums leading-none text-[#f4f1e8]">{n}</div>
+      <div className="mt-1 text-[10.5px] uppercase tracking-wider text-[#8c9472]">{label}</div>
+    </div>
+  )
 }
 function EdgeTap({ side, onTap }) {
   return <div onClick={onTap} aria-label={side === 'left' ? 'Previous' : 'Next'} className={`absolute inset-y-0 z-10 w-[18%] ${side === 'left' ? 'left-0' : 'right-0'}`} />
