@@ -8,7 +8,7 @@ import { todaysPlate } from './recipes'
 import { stockLevel, cycleStock, shoppingList, lowCount, restockDue, STOCK_LABEL, PERISH_TIERS, PERISH_META, GROCERY_CATALOG, GROCERY_BY_ID } from './groceries'
 import { prepForDay, STORAGE_NOTES } from './prep'
 import { parseImport, planImport, applyImport, buildImportPrompt, IMPORT_CATEGORIES } from './dailyImport'
-import { buildSession, estimateSessionMinutes, decideEveningPriority, recentSessions, bestLifts, liftProgress, plateLabel, DB_EXERCISES, swapOptions } from './train'
+import { buildSession, estimateSessionMinutes, decideEveningPriority, recentSessions, bestLifts, liftProgress, plateLabel, DB_EXERCISES, swapOptions, buildArmDaySession } from './train'
 import { trainingPhase } from './periodize'
 import { currentPhaseId, currentPhase, phaseDef, startPhasePatch, nextPhaseId, phaseElapsed, PHASE_DEFS } from './phase'
 import { PROGRAM, DEFAULT_TARGETS, programPhase, programProgress, phaseProgress, programWindow } from './program'
@@ -442,6 +442,33 @@ export default function App() {
     updateProfile({ skincare: { ...sk, ownedProducts: [...DEFAULT_OWNED], startedDate: PROGRAM.start, catalogV: 2 } })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [migrateSkin])
+  // One-time schedule: place the requested Arm Day workout on 2026-11-14 as a
+  // not-started session, idempotently. Only acts on that date, only when no session
+  // has been started/finished for the day — so it never overwrites real training and
+  // re-running is a no-op. Not a recurring default.
+  const ARM_DAY_DATE = '2026-11-14'
+  const scheduleArm = !booting && !!state?.days && today === ARM_DAY_DATE && (() => {
+    const s = state.days?.[ARM_DAY_DATE]?.workout?.session
+    if (s?.status === 'active' || s?.status === 'done' || state.days?.[ARM_DAY_DATE]?.workout?.did) return false
+    return !(s?.armScheduled && s?.status === 'scheduled') // already scheduled → skip
+  })()
+  useEffect(() => {
+    if (!scheduleArm) return
+    setState((prev) => {
+      const next = clone(prev)
+      next.days[ARM_DAY_DATE] = next.days[ARM_DAY_DATE] || defaultDay()
+      const w = next.days[ARM_DAY_DATE].workout
+      // Guard again inside the updater: never clobber a started/finished session.
+      if (w?.session && (w.session.status === 'active' || w.session.status === 'done' || w.did)) return prev
+      next.days[ARM_DAY_DATE].workout = { did: false, type: 'Arm Day', session: buildArmDaySession(next, ARM_DAY_DATE) }
+      next.days[ARM_DAY_DATE]._ts = Date.now()
+      saveLocal(next)
+      return next
+    })
+    setPending(true)
+    scheduleSync()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scheduleArm])
   // Manual sleep correction — writes today's sleep object (override wins over inference).
   function saveSleep(sleep) { patch({ sleep: { ...sleep, source: 'manual' } }) }
   // Morning one-tap confirmations of the inferred estimate.

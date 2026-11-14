@@ -48,6 +48,8 @@ export const EXERCISES = {
   face_pull:          { name: 'Cable Face Pull',            day: 'pull', muscle: 'shoulders', role: 'isolation',  sets: 3, repLow: 15, repHigh: 20, inc: 5,  emph: ['rear-delts'] },
   shrug:              { name: 'Dumbbell Shrug',             day: 'pull', muscle: 'traps',     role: 'isolation',  sets: 3, repLow: 12, repHigh: 15, inc: 5,  emph: ['neck'], db: true },
   db_curl:            { name: 'Incline Dumbbell Curl',      day: 'pull', muscle: 'biceps',    role: 'isolation',  sets: 3, repLow: 8,  repHigh: 12, inc: 5,  db: true },
+  preacher_curl:      { name: 'Preacher Curl',              day: 'pull', muscle: 'biceps',    role: 'isolation',  sets: 3, repLow: 10, repHigh: 15, inc: 5,  db: true },
+  reverse_curl:       { name: 'Reverse EZ-Bar Curl',        day: 'pull', muscle: 'forearms',  role: 'isolation',  sets: 2, repLow: 10, repHigh: 15, inc: 5,  emph: ['forearms'] },
   cable_curl:         { name: 'Cable Biceps Curl',          day: 'pull', muscle: 'biceps',    role: 'isolation',  sets: 2, repLow: 10, repHigh: 15, inc: 5 },
   hammer_curl:        { name: 'Hammer Curl',                day: 'pull', muscle: 'biceps',    role: 'isolation',  sets: 3, repLow: 10, repHigh: 14, inc: 5,  emph: ['forearms'], db: true },
   wrist_curl:         { name: 'Seated Wrist Curl',          day: 'pull', muscle: 'forearms',  role: 'isolation',  sets: 3, repLow: 12, repHigh: 20, inc: 5,  emph: ['forearms'] },
@@ -517,6 +519,13 @@ const EASE_EFFORT = { rirTarget: '2–3', short: 'Recover', line: 'Recovery is d
 // recommendation or { dayType, emphasis, warmup[], exercises[], cooldown[], reason }.
 // `exercises` carry their double-progression target pre-filled.
 export function buildSession(state, todayIso, opts = {}) {
+  // A pre-scheduled, not-yet-started session (e.g. a manually scheduled Arm Day)
+  // is surfaced as today's session until it's started. A swap/force bypasses it so
+  // the user can still deviate.
+  if (!opts.dayType && !opts.force) {
+    const sched = state.days?.[todayIso]?.workout?.session
+    if (sched && sched.status === 'scheduled') return sched
+  }
   const decision = decideDayType(state, todayIso)
   // opts.dayType = a user swap (e.g. legs → push for time); it overrides the call.
   if (decision.rest && !opts.force && !opts.dayType) return { dayType: 'rest', reason: decision.reason }
@@ -683,6 +692,50 @@ function labelFor(part) {
   return { 'side-delts': 'side delts', 'rear-delts': 'rear delts', 'lower-back': 'lower back', lats: 'lats / back width' }[part] || part
 }
 
+// A manually scheduled "Arm Day" — a fixed, not-started session carrying the exact
+// exercises / sets / rep-ranges / RIR requested. The per-exercise targets live on
+// the session object (independent of the exercises' default ranges), so reused ids
+// keep their identity while carrying this day's prescription. Weight is pulled from
+// real logged history where it exists, else left blank — never fabricated.
+// status:'scheduled' marks it not-started; buildSession surfaces it and the gate's
+// Start button flips it to 'active'. The target RIR (1–2) rides on the session
+// effort line + each exercise note; actual RIR is logged per set as usual.
+const ARM_DAY_PLAN = [
+  { id: 'db_curl', sets: 3, repLow: 8, repHigh: 12 },          // Incline Dumbbell Curls — Biceps
+  { id: 'preacher_curl', sets: 3, repLow: 10, repHigh: 15 },   // Preacher Curls — Biceps
+  { id: 'overhead_ext', sets: 3, repLow: 10, repHigh: 15 },    // Overhead Cable Extensions — Triceps
+  { id: 'triceps_pushdown', sets: 3, repLow: 8, repHigh: 12 }, // Cable Triceps Pushdowns — Triceps
+  { id: 'reverse_curl', sets: 2, repLow: 10, repHigh: 15 },    // Reverse EZ-Bar Curls — Forearms
+  { id: 'wrist_curl', sets: 2, repLow: 12, repHigh: 20 },      // Wrist Curls — Forearms
+]
+export function buildArmDaySession(state, dateIso) {
+  const exercises = ARM_DAY_PLAN.map((spec) => {
+    const meta = EXERCISES[spec.id]
+    // Real history-derived weight if this lift has been logged before, else blank.
+    const hist = targetFor(state, spec.id, dateIso, null)
+    const weight = hist && !hist.first && hist.weight != null ? hist.weight : null
+    const note = `${spec.repLow}–${spec.repHigh} reps per set at about 1–2 reps in reserve. Hold the weight and work toward ${spec.repHigh}; once every set reaches ${spec.repHigh} at 1–2 RIR with clean form, add the smallest increment and build back up from ${spec.repLow}. If you can't make ${spec.repLow} at that effort, drop the weight.`
+    return {
+      id: spec.id, name: meta.name, muscle: meta.muscle, role: meta.role, db: !!meta.db, bodyweight: !!meta.bodyweight,
+      repLow: spec.repLow, repHigh: spec.repHigh, inc: meta.inc,
+      emphasized: false, cue: cueFor(spec.id), rir: null,
+      target: { weight, reps: spec.repLow, sets: spec.sets, repLow: spec.repLow, repHigh: spec.repHigh, first: weight == null, note },
+      sets: Array.from({ length: spec.sets }, () => ({ weight, reps: null, done: false })),
+    }
+  })
+  return {
+    dayType: 'arms', label: 'Arm Day', name: 'Arm Day — Biceps, Triceps & Forearms',
+    status: 'scheduled', armScheduled: true, did: false, cursor: 0,
+    emphasis: null, coreFocus: null, coreLine: null, makeup: null,
+    phase: null, phaseLabel: null, phaseShort: null, phaseLine: null, deload: false, heavy: false,
+    effort: { short: 'Hypertrophy', rirTarget: '1–2', line: 'Take every working set to about 1–2 reps in reserve — stop when one or two clean reps remain with good form.' },
+    recovery: null, swapped: false, swappedFrom: null, emphasisReason: null,
+    reason: 'Arm day — biceps, triceps and forearms, scheduled for today. Double progression: hold the weight, climb to the top of each rep range at 1–2 reps in reserve, then add the smallest increment and start again near the bottom.',
+    warmup: WARMUPS.upper, cooldown: COOLDOWNS.upper,
+    exercises,
+  }
+}
+
 // Day-types you can swap today's session to: the other rotation days whose muscles
 // are recovered (not trained yesterday), each with its estimated minutes so you can
 // pick the shorter one when time's tight.
@@ -715,6 +768,8 @@ const CUES = {
   face_pull: 'Pull to your eyes, rotate the wrists out, hold the squeeze a beat.',
   shrug: 'Straight up to the ears, pause at the top, slow down. No rolling.',
   db_curl: 'Elbows still, turn the pinky up as you curl, full squeeze, slow negative.',
+  preacher_curl: 'Upper arms flat on the pad, no swing — curl from a full stretch to a hard squeeze, control the way down.',
+  reverse_curl: 'Overhand grip, wrists straight and locked, curl from the elbows — lighter than a normal curl, that is expected.',
   hammer_curl: 'Neutral grip, no swing — control both directions. Hits the forearm too.',
   wrist_curl: 'Slow, full range off the bench, squeeze the forearm at the top.',
   back_ext: 'Hinge from the hips, squeeze glutes and lower back at the top — don\'t overextend.',
