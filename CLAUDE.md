@@ -103,6 +103,29 @@ Backend has CORS + `Access-Control-Allow-Private-Network: true` for the Pages or
     template on the program; **periodization waves still drive set/rep/load**;
     conservative lower-body ramp for the first 2 weeks. Rolling rotation is the
     non-program fallback.
+  - **Set-level active workout + progression engine**: `src/progression.js` (pure)
+    is the one home for double progression — `recommendProgression(prevSets, rx)`
+    reads EVERY prior working set + its per-set RIR (not just the top set) and
+    returns `{action:'increase'|'maintain'|'reduce'|'insufficient', weight, reps,
+    message}`: reduce when the first fresh set is below the rep floor, increase
+    only when every set tops the range at target RIR (never on one good set, never
+    when RIR is unlogged → "log it first"), else hold and climb reps. Edge cases:
+    no history → recommends nothing (never invents), ramped sets anchor on the top
+    load, bodyweight climbs reps before adding load, per-equipment increments.
+    `train.js targetFor` delegates to it (so session prefills are effort-aware);
+    `lastPerformed` now carries per-set `set.rir` (legacy data falls back to the
+    old exercise-level `ex.rir`). Each session exercise carries an editable
+    **prescription** (`rirMin/rirMax/restSec` + reps/sets/inc; `prescriptionFor`
+    resolves defaults by role). `src/workout.js` (pure) runs execution: immutable
+    `completeSet`/`editSet`/`clearSet` (duplicate-submission + no-op guards),
+    `exerciseComplete`/`nextIncompleteSet`/`resumeExerciseIndex` (auto-complete +
+    resume), `exerciseSummary`/`workoutSummary` (volume/reps, next-move buckets,
+    PRs only with supporting history). `TrainFlow` logs weight+reps+**RIR per set**
+    with live feedback (within/too-easy/too-hard), a non-blocking **rest timer**
+    between sets (+30s/pause/skip, compounds rest longer than isolation), a
+    "Set N of M" focus line, an auto-complete per-exercise read, and a completion
+    rollup (totals + progression opportunities + PRs). Tests: `test/progression.test.mjs`
+    (26) + `test/workout.test.mjs` (22), both in `npm test`.
   - **Meal library + plan**: `src/meals.js` — Meals A–G (estimated macros + ingredients;
     Sweetgreen = customizable restaurant template), `WEEKLY_MEAL_PLAN_DEFAULT`,
     `planDayTotals` (computed, only states "meets" from the math). `ProgramMealPlan`
@@ -161,6 +184,9 @@ Backend has CORS + `Access-Control-Allow-Private-Network: true` for the Pages or
 
 ```
 src/App.jsx          everything wired (data layer, App, FocusCard, GoalsSection, modals, coach, atoms)
+src/progression.js   double-progression engine (pure): recommendProgression (all sets + RIR), rirFeedback, prescriptionFor, incrementFor
+src/workout.js       set-level execution helpers (pure): completeSet/editSet/clearSet, exerciseComplete, nextIncompleteSet, resumeExerciseIndex, exerciseSummary, workoutSummary
+src/TrainFlow.jsx    guided full-screen lifting session (set-level logging, per-set RIR + feedback, rest timer, completion rollup)
 src/skincare.js      skincare planning engine (pure)
 src/SkincareFlow.jsx guided full-screen routine flow
 src/sleep.js         sleep inference + scoring (pure)
