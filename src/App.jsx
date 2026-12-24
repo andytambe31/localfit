@@ -12,7 +12,7 @@ import { buildSession, estimateSessionMinutes, decideEveningPriority, recentSess
 import { trainingPhase } from './periodize'
 import { currentPhaseId, currentPhase, phaseDef, startPhasePatch, nextPhaseId, phaseElapsed, PHASE_DEFS } from './phase'
 import { PROGRAM, DEFAULT_TARGETS, programPhase, programProgress, phaseProgress, programWindow } from './program'
-import { WEEKLY_SCHEDULE_DEFAULT, WEEKDAY_LABEL, SESSION_OPTIONS, scheduleFor, templateFor, sessionForDate } from './schedule'
+import { WEEKLY_SCHEDULE_DEFAULT, WEEKDAY_LABEL, SESSION_OPTIONS, scheduleFor, templateFor } from './schedule'
 import { MEAL_LIBRARY, MEAL_LIST, SLOTS, SLOT_LABEL, mealById, planFor, mealPlanForDate, planDayTotals, mealEntry, WEEKLY_MEAL_PLAN_DEFAULT, weeklyGroceryPlan } from './meals'
 import { DEFAULT_SUPPS, LOOSE_SKIN_NOTE, SUPPLEMENTS, suppsDue, suppGroupsForDay } from './supps'
 import { weeklyCheckin, deficitCoach } from './adapt'
@@ -44,7 +44,7 @@ import { API_BASE } from './config'
 const LS_KEY = 'localfit-state'
 const isoToday = () => { const d = new Date(); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}` }
 const DEFAULT_STATE = {
-  profile: { name: 'Aniruddha', stepTarget: 10000, gymTargetPerWeek: 3, waterTarget: 8, bodyFatTarget: 12, bodyFatDeadline: '2026-12-31', sleepTargetHours: 7, bedGoal: '23:30', wakeGoal: '07:30', skincare: { ownedProducts: [...DEFAULT_OWNED], startedDate: isoToday() } },
+  profile: { name: 'Aniruddha', stepTarget: 10000, gymTargetPerWeek: 4, waterTarget: 8, bodyFatTarget: 12, bodyFatDeadline: '2026-12-31', sleepTargetHours: 7, bedGoal: '23:30', wakeGoal: '07:30', skincare: { ownedProducts: [...DEFAULT_OWNED], startedDate: isoToday() } },
   days: {},
   weightLog: [],
   bodyFatLog: [],
@@ -3077,23 +3077,18 @@ function ProgramCenter({ state, profile, today, trainSession, trainCall, trained
     { k: 'Fiber', now: Math.round(dt.fiber), tgt: mt.fiberMin, unit: 'g', band: `${mt.fiberMin}–${mt.fiberMax}`, floor: true },
   ]
 
-  // Today's plan — the day's scheduled session (lift or cardio/recovery) plus the
-  // morning cardio, core/mobility, steps and water, so the overview answers "what do
-  // I do today" without leaving the dashboard.
-  const tpl = sessionForDate(profile, today)
+  // Today's plan — the next session in the rolling Push/Pull/Legs rotation (or a
+  // recovery day once the week's four are in), plus steps, water and sleep, so the
+  // overview answers "what do I do today" without leaving the dashboard.
   const waterTarget = profile.waterTarget || 8
   const water = day.water || 0
   const sleepMin = day.sleep?.minutes
   const todayRows = []
-  if (tpl && tpl.kind === 'lift') {
-    todayRows.push({ key: 'train', label: trainSession?.label || tpl.label,
-      sub: `${trainSession?.exercises?.length || ''} moves · ~${trainCall?.estMin || (trainSession ? estimateSessionMinutes(trainSession) : '')} min`,
-      done: trainedToday, onTap: trainedToday ? null : onTrain })
-    if (tpl.morningCardioMin) todayRows.push({ key: 'cardio', label: `Morning cardio ~${tpl.morningCardioMin} min`, sub: 'Easy pace to open the day', done: false, onTap: onCardio })
-    if (tpl.core && tpl.core.length) todayRows.push({ key: 'core', label: 'Core & abs', sub: 'Runs with your lift', done: false })
-  } else if (tpl) {
-    todayRows.push({ key: 'train', label: tpl.label, sub: `${tpl.cardioMin ? `~${tpl.cardioMin} min cardio` : 'Recover'}${tpl.mobility ? ' · mobility' : ''}`, done: resting && trainedToday, onTap: onCardio })
-    if (tpl.mobility) todayRows.push({ key: 'mob', label: 'Mobility ~10 min', sub: 'Hips, ankles, t-spine, shoulders', done: false, onTap: onMobility })
+  // The lift itself is the prominent Start/Resume button above; the list below is the
+  // rest of the day. On a recovery day (week's four are in) the list leads with it.
+  if (resting) {
+    todayRows.push({ key: 'train', label: 'Recovery day', sub: "Rotation's four are in — walk, mobility, recover", done: trainedToday, onTap: onMobility })
+    todayRows.push({ key: 'mob', label: 'Mobility ~10 min', sub: 'Hips, ankles, t-spine, shoulders', done: false, onTap: onMobility })
   }
   todayRows.push({ key: 'steps', label: `Steps ${Math.round(stepTarget / 1000)}k`, sub: stepsIn ? 'Done' : 'Get on your feet', done: stepsIn, onTap: () => onArea('movement') })
   todayRows.push({ key: 'water', label: `Water ${water}/${waterTarget}`, sub: water >= waterTarget ? 'Hydrated' : 'glasses', done: water >= waterTarget, onTap: () => onArea('water') })
@@ -3146,6 +3141,37 @@ function ProgramCenter({ state, profile, today, trainSession, trainCall, trained
       </div>
 
       <div className="px-5 py-4">
+        {/* Prominent primary action: start the next rolling-PPL session, or resume an
+            in-progress one. The rotation only advances when a workout is completed. */}
+        {!resting && (
+          trainCall?.active ? (
+            <button onClick={onTrain} className="mb-4 flex w-full items-center justify-between gap-3 rounded-2xl bg-[#3d4a32] px-4 py-3.5 text-left text-[#f4f1e8] active:scale-[0.99]">
+              <span className="min-w-0">
+                <span className="block text-[11px] uppercase tracking-[0.18em] text-[#c7cdb4]">In progress</span>
+                <span className="block font-display text-[18px] font-semibold leading-tight">Resume workout</span>
+                <span className="mt-0.5 block text-[12px] text-[#c7cdb4]">{trainCall.label} · pick up where you left off</span>
+              </span>
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#4c5b3d] pulse-attention"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6" /></svg></span>
+            </button>
+          ) : trainedToday ? (
+            <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-[#cdd6bd] bg-[#eef0e6] px-4 py-3">
+              <span className="min-w-0">
+                <span className="block text-[11px] uppercase tracking-[0.18em] text-[#6b7355]">Logged today</span>
+                <span className="block font-display text-[16px] font-semibold leading-tight text-[#23291f]">{trainCall.label} complete</span>
+              </span>
+              <button onClick={onTrain} className="shrink-0 rounded-full border border-[#b9c3a3] px-3.5 py-1.5 text-[12px] font-semibold text-[#3d4a32] active:scale-95">Train again</button>
+            </div>
+          ) : (
+            <button onClick={onTrain} className="mb-4 flex w-full items-center justify-between gap-3 rounded-2xl bg-[#3d4a32] px-4 py-3.5 text-left text-[#f4f1e8] active:scale-[0.99]">
+              <span className="min-w-0">
+                <span className="block text-[11px] uppercase tracking-[0.18em] text-[#c7cdb4]">Next in your rotation</span>
+                <span className="block font-display text-[18px] font-semibold leading-tight">Start {trainCall.label} workout</span>
+                <span className="mt-0.5 block text-[12px] text-[#c7cdb4]">{trainSession?.exercises?.length || ''} moves · ~{trainCall?.estMin || (trainSession ? estimateSessionMinutes(trainSession) : '')} min</span>
+              </span>
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#4c5b3d]"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6" /></svg></span>
+            </button>
+          )
+        )}
         <div className="flex items-center justify-between">
           <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#a39c8d]">Today's targets</p>
           <button onClick={onEditTargets} className="text-[11px] font-medium text-[#3d4a32] active:opacity-70">Edit</button>
@@ -3171,7 +3197,7 @@ function ProgramCenter({ state, profile, today, trainSession, trainCall, trained
 
         <div className="mt-4 flex items-center justify-between">
           <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#a39c8d]">Today</p>
-          <button onClick={onEditSchedule} className="text-[11px] font-medium text-[#3d4a32] active:opacity-70">Schedule</button>
+          <span className="text-[11px] font-medium text-[#9aa581]">Rolling PPL · 4×/wk</span>
         </div>
         <div className="mt-1 divide-y divide-[#ece5d7]">
           {todayRows.map((t) => (

@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "sync": "node scripts/sync-data.mjs",
-    "test": "esbuild test/dailyImport.test.mjs --bundle --platform=node --format=esm --outfile=node_modules/.cache/lf-test.mjs && node node_modules/.cache/lf-test.mjs && esbuild test/progression.test.mjs --bundle --platform=node --format=esm --outfile=node_modules/.cache/lf-prog-test.mjs && node node_modules/.cache/lf-prog-test.mjs && esbuild test/workout.test.mjs --bundle --platform=node --format=esm --outfile=node_modules/.cache/lf-workout-test.mjs && node node_modules/.cache/lf-workout-test.mjs",
+    "test": "esbuild test/dailyImport.test.mjs --bundle --platform=node --format=esm --outfile=node_modules/.cache/lf-test.mjs && node node_modules/.cache/lf-test.mjs && esbuild test/progression.test.mjs --bundle --platform=node --format=esm --outfile=node_modules/.cache/lf-prog-test.mjs && node node_modules/.cache/lf-prog-test.mjs && esbuild test/workout.test.mjs --bundle --platform=node --format=esm --outfile=node_modules/.cache/lf-workout-test.mjs && node node_modules/.cache/lf-workout-test.mjs && esbuild test/rotation.test.mjs --bundle --platform=node --format=esm --outfile=node_modules/.cache/lf-rotation-test.mjs && node node_modules/.cache/lf-rotation-test.mjs",
     "server": "node server/index.mjs",
     "server:dev": "PORT=8799 STATE_FILE=data/state.dev.json node server/index.mjs",
     "vite": "vite --host",

@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { buildSession, estimateSessionMinutes, targetFor, prefillSets, swapOptions, coachingFor, EXERCISES } from './train'
+import { buildSession, estimateSessionMinutes, targetFor, prefillSets, swapOptions, coachingFor, lastSessionFor, EXERCISES } from './train'
 import { buildWorkoutPrompt, parseWorkoutPlan, buildAiSession } from './workoutAI'
 import { exerciseComplete, nextIncompleteSet, workoutSummary, setFeedback, exerciseSummary } from './workout'
 
@@ -277,6 +277,7 @@ export default function TrainFlow({ dateIso, state, hour = 0, minute = 0, onPers
 
       {item?.kind === 'exercise' && (
         <ExerciseCard key={item.ref} ex={item.data} effort={session.effort}
+          prev={lastSessionFor(state, item.data.id, dateIso)}
           onPrev={cursor > 0 ? () => goto(cursor - 1) : null}
           onNext={() => goto(cursor + 1)}
           onSet={(setIdx, field, value) => commit((s) => {
@@ -409,7 +410,7 @@ function SessionHeader({ session, cursor, total, onFinish }) {
 }
 
 // ---- exercise card: pre-filled target + per-set logging ---------------------
-function ExerciseCard({ ex, effort, onPrev, onNext, onSet, onToggle, onSetRIR }) {
+function ExerciseCard({ ex, effort, prev, onPrev, onNext, onSet, onToggle, onSetRIR }) {
   const t = ex.target || {}
   const guide = coachingFor(ex.id)
   const [showGuide, setShowGuide] = useState(true)
@@ -447,7 +448,7 @@ function ExerciseCard({ ex, effort, onPrev, onNext, onSet, onToggle, onSetRIR })
   const summary = complete ? exerciseSummary(ex) : null
 
   return (
-    <Card onPrev={onPrev} onNext={onNext}>
+    <Card onPrev={onPrev} onNext={onNext} noEdge>
       <div className="flex items-center gap-2">
         <Tag>{ex.muscle}</Tag>
         {ex.focus && <span className="rounded-full bg-[#3d4a32] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#f4f1e8]">Core priority</span>}
@@ -464,6 +465,21 @@ function ExerciseCard({ ex, effort, onPrev, onNext, onSet, onToggle, onSetRIR })
         <span>· {rirMin}–{rirMax} RIR</span>
         {t.weight != null && <span>· {t.weight} lb{ex.db ? ' / DB' : ''}</span>}
       </div>
+
+      {/* Last completed session for this lift — what to beat. Absent on a first-time
+          lift, where the note below invites you to enter your starting values. */}
+      {prev && prev.sets?.length > 0 && (
+        <div className="mt-3 rounded-xl border border-[#3a4230] bg-[#21271a] px-3 py-2.5">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#8c9472]">Last session · {fmtPrevDate(prev.date)}</p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {prev.sets.map((s, i) => (
+              <span key={i} className="rounded-lg bg-[#2c3522] px-2 py-1 text-[12px] tabular-nums text-[#dfe6cf]">
+                {ex.bodyweight ? (s.weight > 0 ? `+${s.weight}` : 'BW') : `${s.weight}`}<span className="text-[#8c9472]">{ex.bodyweight ? '' : ' lb'} ×</span> {s.reps}{Number.isFinite(s.rir) ? <span className="text-[#8c9472]"> · {s.rir === 5 ? '5+' : s.rir} RIR</span> : null}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       <p className="mt-2 text-[14px] leading-relaxed text-[#9aa581]">{t.note}</p>
       {ex.cue && <p className="mt-3 rounded-xl border border-[#3a4230] bg-[#272d20] px-3 py-2 text-[13px] leading-snug text-[#cfccba]"><span className="font-semibold text-[#9aa581]">Cue · </span>{ex.cue}</p>}
@@ -503,6 +519,7 @@ function ExerciseCard({ ex, effort, onPrev, onNext, onSet, onToggle, onSetRIR })
         {ex.sets.map((set, i) => {
           const isCurrent = i === nextIdx
           const fb = set.done && Number.isFinite(set.rir) ? setFeedback(ex, set.rir) : null
+          const prevSet = prev?.sets?.[i] // the comparable set last time, for one-tap confirm
           return (
             <div key={i} className={`rounded-2xl border px-3 py-2.5 ${set.done ? 'border-[#5b6a44] bg-[#2c3522]' : isCurrent ? 'border-[#7d8a5f] bg-[#2a3120]' : 'border-[#3a4230] bg-[#272d20]'}`}>
               <div className="flex items-center gap-2.5">
@@ -514,6 +531,11 @@ function ExerciseCard({ ex, effort, onPrev, onNext, onSet, onToggle, onSetRIR })
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={set.done ? '#f4f1e8' : '#6f7857'} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
                 </button>
               </div>
+              {/* Last time's comparable set — the weight is pre-filled, so one tap on the
+                  check logs it; type over either field to adjust. */}
+              {prevSet && !set.done && (
+                <p className="mt-1.5 text-[11px] text-[#7d8a5f]">Last: {ex.bodyweight ? (prevSet.weight > 0 ? `+${prevSet.weight} lb` : 'bodyweight') : `${prevSet.weight} lb`} × {prevSet.reps}{t.reps != null ? ` — aim ${t.reps}` : ''} · tap the check to log {set.weight != null ? `${set.weight} lb` : ''} × {t.reps ?? prevSet.reps}</p>
+              )}
 
               {/* Per-set RIR — reps left in reserve, shown once the set is logged or current */}
               {(set.done || isCurrent) && (
@@ -559,6 +581,9 @@ function ExerciseCard({ ex, effort, onPrev, onNext, onSet, onToggle, onSetRIR })
       )}
 
       <Advance onClick={onNext} label={complete ? 'Next exercise' : doneCount > 0 ? 'Next exercise' : 'Skip for now'} />
+      {onPrev && (
+        <button onClick={onPrev} className="relative z-0 mt-2 w-full rounded-full px-6 py-2 text-[13px] font-medium text-[#9aa581] active:opacity-70">Previous</button>
+      )}
     </Card>
   )
 }
@@ -590,6 +615,14 @@ function RestTimer({ seconds, onDone, onSkip }) {
       </div>
     </div>
   )
+}
+
+// Short, friendly date for the "Last session" reference (e.g. "Dec 2").
+function fmtPrevDate(iso) {
+  try {
+    const d = new Date(iso + 'T00:00:00')
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  } catch { return iso }
 }
 
 // One labelled block in the form guide: a heading + a tight list of lines.
@@ -661,11 +694,15 @@ function ConfirmFinish({ atExercise, total, onConfirm, onCancel }) {
 }
 
 // ---- shared chrome ----------------------------------------------------------
-function Card({ children, onPrev, onNext }) {
+// noEdge: suppress the story-style edge-tap zones. Exercise cards set it because
+// their right side is full of controls (set done-checks, RIR picker, rest timer)
+// that the right edge-tap would otherwise intercept — you'd advance the card
+// instead of confirming a set. Those cards advance via the "Next exercise" button.
+function Card({ children, onPrev, onNext, noEdge }) {
   return (
     <div className="relative flex min-h-0 flex-1 flex-col justify-center px-8 sk-advance">
-      {onPrev && <EdgeTap side="left" onTap={onPrev} />}
-      <EdgeTap side="right" onTap={onNext} />
+      {!noEdge && onPrev && <EdgeTap side="left" onTap={onPrev} />}
+      {!noEdge && <EdgeTap side="right" onTap={onNext} />}
       <div className="relative z-0 mx-auto w-full max-w-md overflow-y-auto py-2">{children}</div>
     </div>
   )

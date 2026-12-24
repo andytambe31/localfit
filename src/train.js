@@ -17,9 +17,9 @@
  * -------------------------------------------------------------------------- */
 import { trainingPhase } from './periodize'
 import { gymMakeup, stepsHit } from './makeup'
-import { nextType as rotationNext, rotationState, PPL_LABEL } from './rotation'
-import { phaseSplit, phaseIntensity } from './phase'
-import { sessionForDate, templateFor } from './schedule'
+import { nextType as rotationNext, rotationState, PPL_LABEL, PPL } from './rotation'
+import { phaseIntensity } from './phase'
+import { templateFor } from './schedule'
 import { recommendProgression, prescriptionFor } from './progression'
 import { recoveryState } from './sleep'
 
@@ -295,19 +295,13 @@ export function decideDayType(state, todayIso) {
   const planned = state.days?.[todayIso]?.plan?.trainingDayType
   if (planned === 'rest') return { dayType: 'rest', rest: true, planned: true, reason: 'Rest today — that was your plan for the day.' }
   if (planned && DAY_PLAN[planned]) return { dayType: planned, rest: false, planned: true, reason: `A ${DAY_PLAN[planned].label} session today — that was your plan for the day.` }
-  // Program mode: a FIXED, editable weekly schedule drives the day (Upper A / Lower
-  // A / cardio / recovery …), winning over the rolling rotation. A day-plan override
-  // above still wins over it.
-  if (profile.program) {
-    const tpl = sessionForDate(profile, todayIso)
-    if (tpl && tpl.kind === 'lift') {
-      return { dayType: tpl.dayType, sessionKey: tpl.key, rest: false, scheduled: true, label: tpl.label,
-        reason: `${tpl.label} — today's scheduled session.` }
-    }
-    return { dayType: 'rest', rest: true, scheduled: true, sessionKey: tpl ? tpl.key : null, cardio: tpl || null,
-      reason: tpl ? tpl.note : 'Recovery day — walk, mobility, recover.' }
-  }
-  const target = profile.gymTargetPerWeek || 3
+  // Training model: a ROLLING Push/Pull/Legs rotation, four days a week. The next
+  // session is the least-recently-trained of the three and it advances ONLY when a
+  // workout is completed (liftingHistory counts status:'done' only) — so a skipped
+  // calendar day leaves the same session queued, never a weekday-pinned template.
+  // The 6-month program's nutrition side (macro targets, phases, meal plan,
+  // groceries) is driven off profile.program elsewhere and is untouched by this.
+  const target = profile.gymTargetPerWeek || 4
   const hist = liftingHistory(state, todayIso) // exclude today; today is what we're deciding
   const last = hist[hist.length - 1]
   const lastTyped = [...hist].reverse().find((h) => h.day) // last day we know the type of
@@ -336,10 +330,10 @@ export function decideDayType(state, todayIso) {
       reason: `${DAY_PLAN[owed].label} is owed — you swapped it out, and those muscles are recovered now.` }
   }
 
-  // Rolling rotation over the phase's split — least-recently-trained day is next,
-  // so a neglected day jumps a strict cycle instead of waiting its turn. Phase 1
-  // runs Push/Pull/Legs; Phase 2 adds Upper/Lower for a five-type, four-day week.
-  const types = phaseSplit(profile)
+  // Rolling rotation over Push/Pull/Legs — least-recently-trained day is next, so a
+  // neglected day jumps the cycle instead of waiting its turn. Rolling and
+  // continuous: no week boundary, and it only moves on when you finish a session.
+  const types = PPL
   const next = lastTyped ? rotationNext(hist, todayIso, types) : types[0]
   const plan = DAY_PLAN[next]
   const rs = rotationState(hist, todayIso, { targetPerWeek: target, types })
@@ -399,6 +393,29 @@ function lastPerformed(state, exId, todayIso) {
       .filter((s) => s.reps > 0 && (bw || s.weight > 0))
       .map((s) => ({ weight: s.weight, reps: s.reps, rir: Number.isFinite(s.rir) ? s.rir : exRir }))
     if (sets.length) return sets
+  }
+  return null
+}
+
+// The last completed session's working sets for an exercise, WITH its date — for
+// showing "last time" in the active workout. Mirrors lastPerformed's filtering so
+// the reference the user sees matches the baseline the progression engine used.
+// Null when there's no history (first time → the card lets you enter starting
+// values instead). Exported for the UI; lastPerformed stays private to the engine.
+export function lastSessionFor(state, exId, todayIso) {
+  const days = state.days || {}
+  for (const date of Object.keys(days).sort().reverse()) {
+    if (todayIso && date >= todayIso) continue // strictly before today
+    const sess = days[date].workout?.session
+    if (!sess || sess.status !== 'done') continue
+    if (sess.phase === 'deload' || sess.phase === 'intensify') continue
+    const ex = sess.exercises?.find((e) => e.id === exId)
+    const bw = EXERCISES[exId]?.bodyweight
+    const exRir = Number.isFinite(ex?.rir) ? ex.rir : null
+    const sets = (ex?.sets || [])
+      .filter((s) => s.reps > 0 && (bw || s.weight > 0))
+      .map((s) => ({ weight: s.weight, reps: s.reps, rir: Number.isFinite(s.rir) ? s.rir : exRir }))
+    if (sets.length) return { date, sets }
   }
   return null
 }
@@ -518,7 +535,7 @@ export function buildSession(state, todayIso, opts = {}) {
   let dayType = opts.dayType || decision.dayType
   const hist = liftingHistory(state, todayIso)
   if (!opts.dayType && decision.rest) {
-    const types = phaseSplit(state.profile)
+    const types = PPL
     const lastTyped = [...hist].reverse().find((h) => h.day)
     dayType = lastTyped ? rotationNext(hist, todayIso, types) : types[0]
   }
