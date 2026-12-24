@@ -1205,7 +1205,7 @@ function Splash({ leaving }) {
 }
 
 /* ---------- the focused step ---------- */
-const FOCUS_TITLE = { skin: 'Skin care', movement: 'Training', hair: 'Hair care', diet: 'Today’s food', water: 'Hydration' }
+const FOCUS_TITLE = { skin: 'Skin care', movement: 'Training', hair: 'Hair care', diet: 'Today’s food', water: 'Hydration', weight: 'Weigh in' }
 const MEAL_AFTER = { breakfast: 5, lunch: 11, dinner: 16 }
 
 // The make-up reminder: what you owe and how you'll pay it back. Only shows
@@ -1507,6 +1507,13 @@ function FocusCard({ focus, day, profile, hour, weightLog, state, dateIso, onSte
               <span key={i} className={`h-2.5 w-2.5 rounded-full ${i < (day.water || 0) ? 'bg-[#3d4a32]' : 'bg-[#e0d9c9]'}`} />
             ))}
           </div>
+        </div>
+      )}
+
+      {focus === 'weight' && (
+        <div className="space-y-4">
+          <WeightCard embedded weightLog={weightLog} today={dateIso} day={day} onSave={onWeight} />
+          <WeightTimeline state={state} today={dateIso} />
         </div>
       )}
 
@@ -4900,11 +4907,6 @@ function RoundBtn({ onClick, children }) {
 function Field({ label, children }) {
   return <div className="flex items-center gap-3"><span className="w-28 text-[13px] text-[#6f6a5d]">{label}</span>{children}</div>
 }
-function NumInput({ value, placeholder, step, onCommit }) {
-  return <input type="number" step={step} placeholder={placeholder} defaultValue={value} key={value === '' ? 'e' : value}
-    onBlur={(e) => e.target.value !== '' && onCommit(Number(e.target.value))}
-    className="w-24 rounded-xl border border-[#ddd5c5] bg-white px-3 py-1.5 text-sm text-[#23211c] outline-none focus:border-[#3d4a32]" />
-}
 // Dedicated bodyweight focal card near the top of the dashboard: latest weight,
 // trend vs last entry, one-tap log/update, and the trend chart once there's data.
 // Adaptive deficit coach: reads the smoothed fat-loss trend vs the pace needed for
@@ -4970,45 +4972,67 @@ function labelForEmphasis(part) {
   return { 'side-delts': 'side delts', 'rear-delts': 'rear delts', 'lower-back': 'lower back', lats: 'lats / back width' }[part] || part
 }
 
-function WeightCard({ weightLog, today, day, onSave }) {
-  const [editing, setEditing] = useState(false)
+// Bodyweight logger. `embedded` drops the outer card chrome and opens straight
+// into the input (used from the "Weigh in" focus card, where the user has
+// already signalled intent). Commit is an explicit Save button + Enter — NOT
+// blur-only, which was unreliable on mobile number keypads (no return key), the
+// reason weigh-ins couldn't be logged.
+function WeightCard({ weightLog, today, day, onSave, embedded }) {
   const sorted = [...(weightLog || [])].sort((a, b) => a.date.localeCompare(b.date))
   const latest = sorted.at(-1)
   const prev = sorted.length >= 2 ? sorted.at(-2) : null
   const loggedToday = latest?.date === today
   const delta = latest && prev ? Math.round((latest.kg - prev.kg) * 10) / 10 : null
+  const prefill = () => String(day.weight ?? latest?.kg ?? '')
+  const [editing, setEditing] = useState(!!embedded)
+  const [val, setVal] = useState(embedded ? prefill() : '')
+  const n = Number(val)
+  const canSave = val.trim() !== '' && Number.isFinite(n) && n > 0 && n < 400
+  const commit = () => { if (!canSave) return; onSave(Math.round(n * 10) / 10); if (!embedded) setEditing(false) }
+  const startEdit = () => { setVal(prefill()); setEditing(true) }
+
+  const header = (
+    <div className="flex items-center justify-between gap-3">
+      <div className="min-w-0">
+        <p className="text-[11px] uppercase tracking-[0.18em] text-[#a39c8d]">Bodyweight</p>
+        <p className="font-display leading-tight text-[#23211c]">
+          {latest
+            ? <span className="text-[24px] font-semibold">{latest.kg}<span className="text-[14px] font-normal text-[#8a8474]"> kg</span></span>
+            : <span className="text-[16px] text-[#8a8474]">Not logged yet</span>}
+          {delta != null && (
+            <span className={`ml-2 text-[12px] font-medium ${delta < 0 ? 'text-[#5b6745]' : delta > 0 ? 'text-[#b0552a]' : 'text-[#8a8474]'}`}>
+              {delta > 0 ? '+' : ''}{delta} kg
+            </span>
+          )}
+          {loggedToday && <span className="ml-2 text-[11px] text-[#8a8474]">logged today</span>}
+        </p>
+      </div>
+      {!editing && (
+        <button onClick={startEdit}
+          className={`shrink-0 rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition active:scale-[0.97] ${
+            loggedToday ? 'border border-[#d8d1c2] text-[#4a463c] hover:bg-[#f3efe6]' : 'bg-[#3d4a32] text-[#f4f1e8] pulse-attention'}`}>
+          {loggedToday ? 'Update' : 'Log today'}
+        </button>
+      )}
+    </div>
+  )
+  const editor = editing && (
+    <div className="mt-3 flex items-center gap-2">
+      <input type="number" inputMode="decimal" step="0.1" value={val} placeholder="kg" autoFocus={!!embedded}
+        onChange={(e) => setVal(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter') commit() }}
+        className="w-24 rounded-xl border border-[#ddd5c5] bg-white px-3 py-1.5 text-sm text-[#23211c] outline-none focus:border-[#3d4a32]" />
+      <span className="text-[13px] text-[#8a8474]">kg</span>
+      <button onClick={commit} disabled={!canSave}
+        className="rounded-full bg-[#3d4a32] px-4 py-1.5 text-[13px] font-semibold text-[#f4f1e8] transition active:scale-[0.97] disabled:opacity-40">Save</button>
+      {!embedded && <button onClick={() => setEditing(false)} className="ml-auto text-[13px] text-[#8a8474]">Cancel</button>}
+    </div>
+  )
+
+  if (embedded) return <div>{header}{editor}</div>
   return (
     <section className="mt-4 rounded-2xl border border-[#e6dfd0] bg-[#fbf9f3] px-4 py-3">
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[11px] uppercase tracking-[0.18em] text-[#a39c8d]">Bodyweight</p>
-          <p className="font-display leading-tight text-[#23211c]">
-            {latest
-              ? <span className="text-[24px] font-semibold">{latest.kg}<span className="text-[14px] font-normal text-[#8a8474]"> kg</span></span>
-              : <span className="text-[16px] text-[#8a8474]">Not logged yet</span>}
-            {delta != null && (
-              <span className={`ml-2 text-[12px] font-medium ${delta < 0 ? 'text-[#5b6745]' : delta > 0 ? 'text-[#b0552a]' : 'text-[#8a8474]'}`}>
-                {delta > 0 ? '+' : ''}{delta} kg
-              </span>
-            )}
-          </p>
-        </div>
-        {!editing && (
-          <button onClick={() => setEditing(true)}
-            className={`shrink-0 rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition active:scale-[0.97] ${
-              loggedToday ? 'border border-[#d8d1c2] text-[#4a463c] hover:bg-[#f3efe6]' : 'bg-[#3d4a32] text-[#f4f1e8] pulse-attention'}`}>
-            {loggedToday ? 'Update' : 'Log today'}
-          </button>
-        )}
-      </div>
-      {editing && (
-        <div className="mt-3 flex items-center gap-2">
-          <NumInput value={day.weight ?? latest?.kg ?? ''} placeholder="kg" step="0.1"
-            onCommit={(v) => { onSave(v); setEditing(false) }} />
-          <span className="text-[13px] text-[#8a8474]">kg</span>
-          <button onClick={() => setEditing(false)} className="ml-auto text-[13px] text-[#8a8474]">Cancel</button>
-        </div>
-      )}
+      {header}{editor}
     </section>
   )
 }
