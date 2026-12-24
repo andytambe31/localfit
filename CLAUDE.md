@@ -96,13 +96,22 @@ Backend has CORS + `Access-Control-Allow-Private-Network: true` for the Pages or
   - **Editable targets**: `profile.targets` (kcal/protein/fat/fiber/water; carbs =
     computed remainder). `diet.js calorieTarget` prefers the manual target (TDEE
     demoted to advisory); `macroTargets()` resolves them. `TargetsModal` edits them.
-  - **Fixed editable weekly schedule**: `src/schedule.js` — `SESSION_TEMPLATES`
-    (Upper A/B, Lower A/B with explicit exercise lists + core + morning cardio;
-    cardio/mobility/recovery days). `profile.weeklySchedule` (weekday→session, editable
-    via `ScheduleModal`). `train.js decideDayType`/`buildSession` build from the
-    template on the program; **periodization waves still drive set/rep/load**;
-    conservative lower-body ramp for the first 2 weeks. Rolling rotation is the
-    non-program fallback.
+  - **Training model = rolling Push/Pull/Legs, four days a week (completion-gated).**
+    `train.js decideDayType` picks the next session as the least-recently-trained of
+    `['push','pull','legs']` (rotation.js `nextType`), and it advances ONLY when a
+    workout is completed — `liftingHistory` counts `status:'done'` sessions only, so a
+    skipped calendar day leaves the same session queued (never a weekday-pinned
+    template). `gymTargetPerWeek` defaults to 4; once the week's four are in, a
+    recovery day is recommended. **This supersedes the old weekday Upper/Lower
+    schedule for day selection** — `src/schedule.js` / `SESSION_TEMPLATES` /
+    `profile.weeklySchedule` / `ScheduleModal` are no longer wired to day-type
+    (the "Schedule" editor entry was removed from the dashboard; the modal code
+    remains but is unreachable). The 6-month program's **nutrition** side (macro
+    targets, phases, meal plan, groceries — all keyed off `profile.program`) is
+    unchanged. Periodization waves still drive set/rep/load; `buildSession` builds the
+    PPL day from `DAY_PLAN[dayType].core` + one lagging-emphasis isolation. Tests:
+    `test/rotation.test.mjs` (12) cover advancement, skipped-day queuing, and that an
+    in-progress (non-done) session does not advance the rotation.
   - **Set-level active workout + progression engine**: `src/progression.js` (pure)
     is the one home for double progression — `recommendProgression(prevSets, rx)`
     reads EVERY prior working set + its per-set RIR (not just the top set) and
@@ -124,8 +133,16 @@ Backend has CORS + `Access-Control-Allow-Private-Network: true` for the Pages or
     with live feedback (within/too-easy/too-hard), a non-blocking **rest timer**
     between sets (+30s/pause/skip, compounds rest longer than isolation), a
     "Set N of M" focus line, an auto-complete per-exercise read, and a completion
-    rollup (totals + progression opportunities + PRs). Tests: `test/progression.test.mjs`
-    (26) + `test/workout.test.mjs` (22), both in `npm test`.
+    rollup (totals + progression opportunities + PRs). Each exercise shows the **last
+    completed session** (date + per-set weight×reps×RIR via `train.js lastSessionFor`)
+    and a per-set "Last: W×R" hint; weight is pre-filled from the last comparable set,
+    so one tap on the done-check logs it (first-time lifts show "enter starting
+    values"). Exercise cards set `Card noEdge` + an explicit Previous button — the
+    story-style edge-tap zones are suppressed there so they don't intercept the
+    done-check / RIR / rest-timer controls on the right. The dashboard
+    (`ProgramCenter`) leads with a **prominent Start/Resume CTA** for the next rolling
+    session. Tests: `test/progression.test.mjs` (26) + `test/workout.test.mjs` (22),
+    both in `npm test`.
   - **Meal library + plan**: `src/meals.js` — Meals A–G (estimated macros + ingredients;
     Sweetgreen = customizable restaurant template), `WEEKLY_MEAL_PLAN_DEFAULT`,
     `planDayTotals` (computed, only states "meets" from the math). `ProgramMealPlan`
