@@ -155,6 +155,25 @@ Backend has CORS + `Access-Control-Allow-Private-Network: true` for the Pages or
     meal-prep checklists (Sun/Wed), office/WFH daily routines, weekly-review additions
     (sessions/cardio-min/core/mobility/waist), 2-week photo cadence + front-flexed pose,
     configurable non-punitive habits.
+- **Measured metabolism / TDEE** (`src/metabolism.js`, pure; `MetabolismModal` +
+  "Metabolism" tile in App.jsx): back-calculates true maintenance from the owner's
+  OWN logs by the energy-balance law — `TDEE = avgCompleteKcal − weightSlope(kg/day)
+  × 7700` — over the densest consistent-logging stretch (`bestWindow`, optional
+  `before` cutoff; the owner stopped logging reliably after moving Aug 2026, so the
+  signal is historical). Two accuracy choices over diet.js's older `observedTDEE`:
+  (1) **completeness** — only fully-logged days count (`day.dietClosed`, or kcal ≥
+  `FULL_DAY_FLOOR` 800), so a one-apple day can't fake a slow metabolism; (2) a
+  **window**, not latest-28d, so sparse recent data never poisons it. Reports a
+  data-driven **± band** (slope SE ⊕ intake sampling error), a confidence tier, the
+  formula BMR + **implied activity multiplier** (measured ÷ formula BMR), and
+  **under-/over-reporting flags** (maintenance below BMR×1.15 ⇒ likely under-logged).
+  "Use this" writes `profile.activity` (so diet.js `tdee`→`calorieTarget` inherit the
+  personalized number and it survives the sparse present) + `profile.measured*`.
+  Needs ≥8 weigh-ins + ≥7 complete days over ≥14 days, else refuses. Tests:
+  `test/metabolism.test.mjs` (28).
+- **Weigh-in** (`WeightCard` in App.jsx, `embedded` mode): the "Weigh in" tile opens
+  a `focus==='weight'` card (number input + explicit **Save** button — not blur-only,
+  which failed on mobile keypads) that writes `weightLog` + `days[today].weight`.
 - **ChatGPT daily import** (`src/dailyImport.js`, pure; `ImportModal` in App.jsx): paste
   a versioned JSON object (schema "1.0") describing a day → validate (size cap, safe
   parse, prototype-pollution guard, range/date checks) → preview the diff (add/update/
@@ -207,6 +226,7 @@ src/TrainFlow.jsx    guided full-screen lifting session (set-level logging, per-
 src/skincare.js      skincare planning engine (pure)
 src/SkincareFlow.jsx guided full-screen routine flow
 src/sleep.js         sleep inference + scoring (pure)
+src/metabolism.js    measured maintenance/TDEE from logs (pure): completeKcal, regress, maintenanceOverWindow, bestWindow, measuredMetabolism, calibrationPatch
 src/config.js        API_BASE
 src/index.css        theme, fonts, all animations + reduced-motion guard
 server/index.mjs     Express backend: /api/state, /api/sync, /api/day, /api/weight, /api/health; mergeStates; CORS/PNA; optional HTTPS
