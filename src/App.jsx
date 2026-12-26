@@ -21,6 +21,7 @@ import { strengthGoalsFor } from './strengthGoals'
 import { allPhotos, putPhoto, deletePhoto, compressImage, POSES } from './photos'
 import { EXPORT_LENSES, buildDayPlanPrompt, parseDayPlan } from './statsExport'
 import { buildWeightTimeline } from './timeline'
+import { measuredMetabolism, calibrationPatch } from './metabolism'
 import { SKIP_REASONS, skipRecord, movementAccount, stepsHit } from './makeup'
 import { buildReflectionPrompt, parseReflection } from './reflect'
 import { activeVacation, upcomingVacation, returnWindow, vacationBudget, reassurance } from './vacation'
@@ -150,6 +151,7 @@ export default function App() {
   const [shareOpen, setShareOpen] = useState(false) // Instagram-ready daily summary card
   const [photosOpen, setPhotosOpen] = useState(false) // progress photos + collage (IndexedDB-backed)
   const [bfOpen, setBfOpen] = useState(false) // body-fat estimator (lifted so the journey page can open it too)
+  const [metabOpen, setMetabOpen] = useState(false) // measured-metabolism (TDEE) calibrator
   const [sleepOpen, setSleepOpen] = useState(false) // sleep correction (lifted for the journey page)
   const [dayPlanOpen, setDayPlanOpen] = useState(false) // "plan the rest of my day" AI briefing
   const [booting, setBooting] = useState(true) // opening splash
@@ -1046,6 +1048,7 @@ export default function App() {
           { label: 'Weigh in', sub: 'Log weight', onTap: () => setOverride('weight') },
           { label: 'Supplements', sub: 'Your stack', onTap: () => setManageSupps(true) },
           { label: 'Body fat', sub: 'Estimate', onTap: () => setBfOpen(true) },
+          { label: 'Metabolism', sub: 'Measured TDEE', onTap: () => setMetabOpen(true) },
           { label: 'Diary', sub: 'History', onTap: () => setDiaryOpen(true) },
           { label: 'Lifts', sub: 'PRs', onTap: () => setLiftsOpen(true) },
           { label: 'Recipes', sub: 'Meals', onTap: () => setRecipesOpen(true) },
@@ -1135,6 +1138,10 @@ export default function App() {
       {scheduleOpen && (
         <ScheduleModal profile={profile} onClose={() => setScheduleOpen(false)}
           onSave={(weeklySchedule) => { updateProfile({ weeklySchedule }); setScheduleOpen(false) }} />
+      )}
+      {metabOpen && (
+        <MetabolismModal state={state} today={today} onClose={() => setMetabOpen(false)}
+          onCalibrate={(patch) => { updateProfile(patch); setMetabOpen(false) }} />
       )}
       {mealPlanOpen && (
         <MealPlanModal profile={profile} today={today} onClose={() => setMealPlanOpen(false)}
@@ -2773,6 +2780,96 @@ function TargetsModal({ profile, onClose, onSave }) {
       </div>
     </div>,
     document.body
+  )
+}
+
+// Measured metabolism (TDEE) — back-calculated from the owner's OWN logs by the
+// energy-balance law over their most consistent logging stretch (see
+// metabolism.js). Honest about uncertainty and under-reporting; "Use this"
+// writes profile.activity so the whole calorie engine inherits the personal
+// number, surviving the current sparse-logging period.
+function MetabolismModal({ state, today, onClose, onCalibrate }) {
+  const m = measuredMetabolism(state)
+  const prof = state.profile || {}
+  const fd = (iso) => { const [y, mo, d] = iso.split('-').map(Number); return `${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][mo - 1]} ${d}` }
+  const confTone = { high: 'bg-[#3d4a32] text-[#f4f1e8]', medium: 'bg-[#e7d3b2] text-[#8a5a1e]', low: 'bg-[#e0d9c9] text-[#6f6a5d]' }
+  const lossTxt = !m.ok ? '' : m.lossPerWeek < 0 ? `lost ${Math.abs(m.lossPerWeek)} kg/wk` : m.lossPerWeek > 0 ? `gained ${m.lossPerWeek} kg/wk` : 'held steady'
+
+  return createPortal(
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/40 p-3 sm:items-center fade-in" onClick={onClose}>
+      <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-3xl bg-[#f4f1ea] p-6" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between">
+          <div>
+            <h3 className="font-display text-2xl font-semibold text-[#23211c]">Your metabolism</h3>
+            <p className="mt-1 text-[13px] text-[#8a8474]">Measured from your own logs, not a formula.</p>
+          </div>
+          <button onClick={onClose} className="text-2xl leading-none text-[#a39c8d]">×</button>
+        </div>
+
+        {!m.ok ? (
+          <div className="mt-5 rounded-2xl border border-[#e0d9c9] bg-[#fbf9f3] px-4 py-4 text-[13px] leading-relaxed text-[#6b6857]">
+            <p className="font-medium text-[#23211c]">Not enough consistent data yet.</p>
+            <p className="mt-2">To measure your true maintenance I need a stretch of at least <span className="font-semibold">8 weigh-ins</span> and <span className="font-semibold">7 fully-logged days</span> (diet marked “Closed”, or a full day of food) spanning two weeks or more. It reads your <span className="font-semibold">history</span>, so your recent gaps are fine — an older consistent run works.</p>
+            <p className="mt-2 text-[#8a8474]">The denser and longer that run, the tighter the estimate.</p>
+          </div>
+        ) : (
+          <>
+            <div className="mt-5 rounded-2xl border border-[#d6dfc5] bg-[#eef0e6] px-4 py-4">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] uppercase tracking-[0.18em] text-[#7d8a5f]">Maintenance</p>
+                <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${confTone[m.confidence]}`}>{m.confidence} confidence</span>
+              </div>
+              <p className="mt-1 font-display text-[#23211c]">
+                <span className="text-[34px] font-semibold tabular-nums">{m.maintenance.toLocaleString()}</span>
+                <span className="ml-1 text-[14px] text-[#8a8474]">± {m.band} kcal/day</span>
+              </p>
+              <p className="mt-0.5 text-[12px] text-[#6f6a5d]">Likely {m.low.toLocaleString()}–{m.high.toLocaleString()} kcal to hold your weight.</p>
+            </div>
+
+            {(m.underReport || m.overState) && (
+              <div className="mt-3 rounded-2xl border border-[#e0c9a8] bg-[#f7ecd6] px-4 py-3 text-[12.5px] leading-snug text-[#8a5a1e]">
+                {m.underReport
+                  ? 'This came out suspiciously low — below what your body burns at rest. That usually means some days were under-logged. Treat it as a floor, log a clean two weeks, and re-measure.'
+                  : 'This came out unusually high — likely an over-logged stretch or a water drop in the trend. Re-measure after a clean, steady run.'}
+              </div>
+            )}
+
+            <div className="mt-3 space-y-2">
+              <Row2 k="Window" v={`${fd(m.window.start)}–${fd(m.window.end)}`} sub={`${m.window.weighIns} weigh-ins · ${m.window.calDays} logged days · fit ${m.window.r2}`} />
+              <Row2 k="Over that run" v={`${m.avgCal.toLocaleString()} kcal/day`} sub={`and you ${lossTxt} at ~${m.kg} kg`} />
+              {m.bmr != null && <Row2 k="Resting burn (BMR)" v={`~${m.bmr.toLocaleString()} kcal`} sub={m.impliedActivity != null ? `your real output is ×${m.impliedActivity} that — activity + digestion` : 'formula estimate'} />}
+              <Row2 k="To keep cutting" v={`~${(m.maintenance - 500).toLocaleString()} kcal/day`} sub="a 500-kcal deficit ≈ 0.45 kg/week" />
+            </div>
+
+            <p className="mt-4 text-[11px] leading-snug text-[#9a9482]">
+              “Use this” sets your personal activity factor so calorie targets track your weight as you lean out. It never overwrites a manual target you’ve set.
+              {prof.measuredAt ? ` Last calibrated ${fd(prof.measuredAt)}.` : ''}
+            </p>
+            <div className="mt-3 flex items-center gap-2">
+              <button onClick={onClose} className="flex-1 rounded-full border border-[#d8d1c2] bg-white py-2.5 text-sm font-medium text-[#4a463c]">Close</button>
+              <button onClick={() => onCalibrate(calibrationPatch(m, today))} disabled={m.impliedActivity == null}
+                className="flex-1 rounded-full bg-[#3d4a32] py-2.5 text-sm font-semibold text-[#f4f1e8] active:scale-95 disabled:opacity-40">
+                {prof.measuredAt ? 'Re-calibrate' : 'Use this as my maintenance'}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>,
+    document.body
+  )
+}
+
+// A labelled key/value row with a muted sub-line, for read-only detail lists.
+function Row2({ k, v, sub }) {
+  return (
+    <div className="flex items-start justify-between gap-3 rounded-2xl border border-[#e0d9c9] bg-[#fbf9f3] px-3.5 py-2.5">
+      <div className="min-w-0">
+        <p className="text-[13px] font-medium text-[#23211c]">{k}</p>
+        {sub && <p className="text-[11px] leading-snug text-[#9a9482]">{sub}</p>}
+      </div>
+      <span className="shrink-0 text-[14px] font-semibold tabular-nums text-[#3a4230]">{v}</span>
+    </div>
   )
 }
 
