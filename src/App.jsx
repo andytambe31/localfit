@@ -998,6 +998,21 @@ export default function App() {
           </button>
         </div>
       </div>
+
+      {/* Pinned quick actions — the two things you open the app for stay stuck to
+          the top of the screen as you scroll the rest of the page. */}
+      <div className="sticky top-0 z-30 -mx-5 mb-4 border-b border-[#e3dccc] bg-[#f1ede4]/95 px-5 py-2.5 backdrop-blur-sm">
+        <div className="grid grid-cols-2 gap-2">
+          <button onClick={() => setTraining(true)} className="flex items-center justify-center gap-2 rounded-full bg-[#3d4a32] px-3.5 py-2.5 text-[#f4f1e8] active:scale-[0.98]">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M6.5 6.5h11M6.5 17.5h11M4 9v6M20 9v6M8 10v4M16 10v4" /></svg>
+            <span className="truncate text-[13px] font-semibold">{trainCall?.active ? 'Resume workout' : trainedToday ? 'Train again' : (trainCall?.rest || trainSession?.dayType === 'rest') ? 'Rest day' : `Start ${trainCall?.label || ''} workout`}</span>
+          </button>
+          <button onClick={() => setOverride('diet')} className="flex items-center justify-center gap-2 rounded-full border border-[#d4ccbb] bg-[#fbf9f3] px-3.5 py-2.5 text-[#23211c] active:scale-[0.98]">
+            <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-[#eef0e6] text-[#3d4a32]"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14M5 12h14" /></svg></span>
+            <span className="truncate text-[13px] font-semibold">Log food</span>
+          </button>
+        </div>
+      </div>
       {saveFailed && (
         <div className="mb-4 flex items-start gap-2 rounded-xl border border-[#e0b4b4] bg-[#f7dede] px-3 py-2.5 text-[12px] text-[#8a2e2e]">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mt-0.5 shrink-0"><path d="M12 9v4M12 17h.01" /><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /></svg>
@@ -1031,19 +1046,10 @@ export default function App() {
         )}
       </section>
 
-      {/* The two things you open the app to do: start today's workout, log food.
-          Everything else lives behind the "More" menu to keep the landing calm. */}
-      <div className="mt-4 space-y-2.5">
+      {/* The next-session detail (moves, minutes, resume) lives in the command
+          center; the pinned bar above is the always-reachable entry point. */}
+      <div className="mt-4">
         <StartWorkoutCard trainCall={trainCall} trainSession={trainSession} trainedToday={trainedToday} onTrain={() => setTraining(true)} />
-        <button onClick={() => setOverride('diet')}
-          className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[#dcd5c4] bg-[#fbf9f3] px-4 py-3.5 text-left active:scale-[0.99]">
-          <span className="min-w-0">
-            <span className="block text-[11px] uppercase tracking-[0.18em] text-[#9aa581]">Nutrition</span>
-            <span className="block font-display text-[18px] font-semibold leading-tight text-[#23211c]">Log food</span>
-            <span className="mt-0.5 block text-[12px] text-[#8a8474]">{dayTotals(day).kcal}/{macroTargets(state).kcal} cal · {proteinNow}g protein today</span>
-          </span>
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#eef0e6] text-[#3d4a32]"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14M5 12h14" /></svg></span>
-        </button>
       </div>
 
       {profile.program
