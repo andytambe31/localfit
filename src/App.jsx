@@ -15,6 +15,9 @@ import { PROGRAM, DEFAULT_TARGETS, programPhase, programProgress, phaseProgress,
 import { WEEKLY_SCHEDULE_DEFAULT, WEEKDAY_LABEL, SESSION_OPTIONS, scheduleFor, templateFor } from './schedule'
 import { MEAL_LIBRARY, MEAL_LIST, SLOTS, SLOT_LABEL, mealById, planFor, mealPlanForDate, planDayTotals, mealEntry, WEEKLY_MEAL_PLAN_DEFAULT, weeklyGroceryPlan, allMeals, toggleFavorite, normalizeRecipe, makeCustomId, removeMealPatch } from './meals'
 import MealLibrary from './MealLibrary'
+
+// Default dashboard pins (top quick-access row) until the owner customizes them.
+const DEFAULT_PINS = ['diet', 'weight', 'recipes', 'groceries']
 import { DEFAULT_SUPPS, LOOSE_SKIN_NOTE, SUPPLEMENTS, suppsDue, suppGroupsForDay } from './supps'
 import { weeklyCheckin, deficitCoach } from './adapt'
 import { buildReview } from './review'
@@ -148,6 +151,7 @@ export default function App() {
   const [diaryOpen, setDiaryOpen] = useState(false) // success-heatmap diary (declared before overlayOpen uses it)
   const [recipesOpen, setRecipesOpen] = useState(false) // guided recipe flow (declared before overlayOpen uses it)
   const [mealLibOpen, setMealLibOpen] = useState(false) // recipe library (browse / log / custom CRUD)
+  const [pinEdit, setPinEdit] = useState(false) // dashboard pin-edit mode (tap tiles to pin/unpin)
   const [groceriesOpen, setGroceriesOpen] = useState(false) // pantry stock + shopping list (declared before overlayOpen uses it)
   const [journeyView, setJourneyView] = useState(null) // 'skin'|'lean'|'sleep' — full journey detail page
   const [shareOpen, setShareOpen] = useState(false) // Instagram-ready daily summary card
@@ -635,6 +639,30 @@ export default function App() {
   function deleteRecipe(id) {
     updateProfile(removeMealPatch(profile, id))
   }
+  // Dashboard pins — which "More" tiles surface in the top quick-access row.
+  function togglePin(key) {
+    const cur = profile.pinned ?? DEFAULT_PINS
+    const next = cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key]
+    updateProfile({ pinned: next })
+  }
+  // Compact label + action for each pinnable key, for the top quick-access strip.
+  const PIN_ACTIONS = {
+    diet: { label: 'Log food', onTap: () => setOverride('diet') },
+    weight: { label: 'Weigh in', onTap: () => setOverride('weight') },
+    recipes: { label: 'Recipes', onTap: () => setMealLibOpen(true) },
+    groceries: { label: 'Groceries', onTap: () => setGroceriesOpen(true) },
+    skin: { label: 'Skincare', onTap: () => setFlow(skinSlot) },
+    hair: { label: 'Haircare', onTap: () => setHairFlow(hairSlot) },
+    bodyfat: { label: 'Body fat', onTap: () => setBfOpen(true) },
+    metabolism: { label: 'Metabolism', onTap: () => setMetabOpen(true) },
+    lifts: { label: 'Lifts', onTap: () => setLiftsOpen(true) },
+    diary: { label: 'Diary', onTap: () => setDiaryOpen(true) },
+    import: { label: 'Import', onTap: () => setImportOpen(true) },
+    dayplan: { label: 'Plan day', onTap: () => setDayPlanOpen(true) },
+    supps: { label: 'Supplements', onTap: () => setManageSupps(true) },
+    review: { label: "Coach's review", onTap: () => setView('review') },
+    rewards: { label: 'Rewards', onTap: () => setView('rewards') },
+  }
   // Apply a validated ChatGPT import payload to the relevant day. Snapshots the
   // target day (+ its weigh-in) first so the import can be undone. Transactional:
   // one setState, all ops applied or none.
@@ -1033,6 +1061,23 @@ export default function App() {
         )}
       </section>
 
+      {/* Pinned quick-access strip — your go-to features, one tap from the top.
+          Manage which appear via "Edit pins" in the More hub below. */}
+      {(() => {
+        const pins = (profile.pinned ?? DEFAULT_PINS).map((k) => [k, PIN_ACTIONS[k]]).filter(([, a]) => a)
+        if (!pins.length) return null
+        return (
+          <div className="-mx-1 mt-3 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {pins.map(([k, a]) => (
+              <button key={k} onClick={a.onTap}
+                className="shrink-0 rounded-full border border-[#e0d9c9] bg-[#fbf9f3] px-3.5 py-2 text-[13px] font-medium text-[#3a362c] active:scale-95 hover:bg-[#f4f1e8]">
+                {a.label}
+              </button>
+            ))}
+          </div>
+        )
+      })()}
+
       {/* Phase command center — the primary Phase 2 surface: what to hit today and
           how the phase is tracking. Before Phase 2 it's the "start today" prompt. */}
       {/* Program command center — the primary surface: dated phase, editable macro
@@ -1053,9 +1098,9 @@ export default function App() {
         const checkin = weeklyCheckin(state, today)
         const dietDoneToday = !!day.dietClosed
         const statusTiles = [
-          { label: 'Skin', done: skinSlotDone, attn: skinAttn, locked: skinLocked && !skinSlotDone, sub: skinLocked ? skinHint : skinSlotDone ? 'Done' : slotWord(skinSlot), onTap: () => (skinLocked && !skinSlotDone ? null : setFlow(skinSlot)) },
-          { label: 'Hair', done: hairSlotDone, attn: hairAttn, locked: skinLocked && !hairSlotDone, sub: skinLocked ? skinHint : hairSlotDone ? 'Done' : slotWord(hairSlot), onTap: () => (skinLocked && !hairSlotDone ? null : setHairFlow(hairSlot)) },
-          { label: 'Diet', done: dietDoneToday, sub: dietDoneToday ? 'Closed' : `${proteinNow}g protein`, onTap: () => setOverride('diet') },
+          { key: 'skin', label: 'Skin', done: skinSlotDone, attn: skinAttn, locked: skinLocked && !skinSlotDone, sub: skinLocked ? skinHint : skinSlotDone ? 'Done' : slotWord(skinSlot), onTap: () => (skinLocked && !skinSlotDone ? null : setFlow(skinSlot)) },
+          { key: 'hair', label: 'Hair', done: hairSlotDone, attn: hairAttn, locked: skinLocked && !hairSlotDone, sub: skinLocked ? skinHint : hairSlotDone ? 'Done' : slotWord(hairSlot), onTap: () => (skinLocked && !hairSlotDone ? null : setHairFlow(hairSlot)) },
+          { key: 'diet', label: 'Diet', done: dietDoneToday, sub: dietDoneToday ? 'Closed' : `${proteinNow}g protein`, onTap: () => setOverride('diet') },
         ]
         const alertTiles = [
           sleepConfirmDue && lastSleep ? { label: 'Confirm sleep', attn: 'attention', sub: lastSleep.minutes != null ? fmtDuration(lastSleep.minutes) : 'Tap to log', onTap: () => setSleepOpen(true) } : null,
@@ -1063,34 +1108,64 @@ export default function App() {
           checkin.due && checkin.findings.length > 0 ? { label: 'Weekly check-in', attn: 'attention', sub: `${checkin.findings.length} to review`, onTap: () => setCheckinOpen(true) } : null,
         ].filter(Boolean)
         const toolTiles = [
-          { label: "Coach's review", sub: 'Progress & pace', onTap: () => setView('review') },
-          { label: 'Plan my day', sub: 'AI day plan', onTap: () => setDayPlanOpen(true) },
-          { label: 'Import', sub: 'From ChatGPT', onTap: () => setImportOpen(true) },
-          { label: 'Weigh in', sub: 'Log weight', onTap: () => setOverride('weight') },
-          { label: 'Supplements', sub: 'Your stack', onTap: () => setManageSupps(true) },
-          { label: 'Body fat', sub: 'Estimate', onTap: () => setBfOpen(true) },
-          { label: 'Metabolism', sub: 'Measured TDEE', onTap: () => setMetabOpen(true) },
-          { label: 'Diary', sub: 'History', onTap: () => setDiaryOpen(true) },
-          { label: 'Lifts', sub: 'PRs', onTap: () => setLiftsOpen(true) },
-          { label: 'Recipes', sub: 'Library', onTap: () => setMealLibOpen(true) },
-          { label: 'Groceries', sub: lowCount(state) ? `${lowCount(state)} to restock` : 'Pantry', onTap: () => setGroceriesOpen(true) },
-          { label: 'Rewards', sub: 'Streaks', onTap: () => setView('rewards') },
+          { key: 'review', label: "Coach's review", sub: 'Progress & pace', onTap: () => setView('review') },
+          { key: 'dayplan', label: 'Plan my day', sub: 'AI day plan', onTap: () => setDayPlanOpen(true) },
+          { key: 'import', label: 'Import', sub: 'From ChatGPT', onTap: () => setImportOpen(true) },
+          { key: 'weight', label: 'Weigh in', sub: 'Log weight', onTap: () => setOverride('weight') },
+          { key: 'supps', label: 'Supplements', sub: 'Your stack', onTap: () => setManageSupps(true) },
+          { key: 'bodyfat', label: 'Body fat', sub: 'Estimate', onTap: () => setBfOpen(true) },
+          { key: 'metabolism', label: 'Metabolism', sub: 'Measured TDEE', onTap: () => setMetabOpen(true) },
+          { key: 'diary', label: 'Diary', sub: 'History', onTap: () => setDiaryOpen(true) },
+          { key: 'lifts', label: 'Lifts', sub: 'PRs', onTap: () => setLiftsOpen(true) },
+          { key: 'recipes', label: 'Recipes', sub: 'Library', onTap: () => setMealLibOpen(true) },
+          { key: 'groceries', label: 'Groceries', sub: lowCount(state) ? `${lowCount(state)} to restock` : 'Pantry', onTap: () => setGroceriesOpen(true) },
+          { key: 'rewards', label: 'Rewards', sub: 'Streaks', onTap: () => setView('rewards') },
         ]
-        const Tile = ({ t }) => (
-          <button onClick={t.onTap || undefined} disabled={t.locked && !t.onTap}
-            className={`flex flex-col items-start gap-0.5 rounded-2xl border px-3 py-2.5 text-left transition active:scale-[0.98] ${t.attn === 'attention' ? 'border-[#e0c9a8] bg-[#f7ecd6]' : 'border-[#e6dfd0] bg-[#fbf9f3]'} ${t.locked ? 'opacity-60' : 'hover:bg-[#f4f1e8]'}`}>
-            <span className="flex w-full items-center gap-1.5">
-              {typeof t.done === 'boolean' && <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${t.done ? 'bg-[#3d4a32]' : t.attn === 'attention' ? 'bg-[#c58a2a]' : 'bg-[#cfc7b5]'}`} />}
-              <span className="truncate text-[13px] font-semibold text-[#23211c]">{t.label}</span>
-            </span>
-            <span className="truncate text-[11px] text-[#8a8474]">{t.sub}</span>
-          </button>
-        )
+        // Pinnable registry (status 'Diet' + every tool tile) keyed for the pin row
+        // and the grouped sections below.
+        const byKey = {}
+        for (const t of [...statusTiles, ...alertTiles, ...toolTiles]) if (t.key) byKey[t.key] = t
+        const pins = profile.pinned ?? DEFAULT_PINS
+        // Grouped sections (Today is contextual; the rest are stable tools).
+        const groups = [
+          { title: 'Today', tiles: [...statusTiles, ...alertTiles] },
+          { title: 'Food', keys: ['recipes', 'groceries', 'import'] },
+          { title: 'Body', keys: ['weight', 'bodyfat', 'metabolism', 'lifts'] },
+          { title: 'Plan & tools', keys: ['review', 'dayplan', 'diary', 'supps', 'rewards'] },
+        ]
+        const Tile = ({ t }) => {
+          const pinned = t.key && pins.includes(t.key)
+          const canPin = pinEdit && t.key
+          return (
+            <button onClick={canPin ? () => togglePin(t.key) : (t.onTap || undefined)} disabled={!canPin && t.locked && !t.onTap}
+              className={`relative flex flex-col items-start gap-0.5 rounded-2xl border px-3 py-2.5 text-left transition active:scale-[0.98] ${t.attn === 'attention' ? 'border-[#e0c9a8] bg-[#f7ecd6]' : 'border-[#e6dfd0] bg-[#fbf9f3]'} ${t.locked && !canPin ? 'opacity-60' : 'hover:bg-[#f4f1e8]'} ${canPin ? 'ring-1 ring-inset ring-[#d8d1c2]' : ''}`}>
+              {canPin && <span className={`absolute right-2 top-2 text-[13px] leading-none ${pinned ? 'text-[#3d4a32]' : 'text-[#c4bca8]'}`}>{pinned ? '★' : '☆'}</span>}
+              <span className="flex w-full items-center gap-1.5">
+                {typeof t.done === 'boolean' && <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${t.done ? 'bg-[#3d4a32]' : t.attn === 'attention' ? 'bg-[#c58a2a]' : 'bg-[#cfc7b5]'}`} />}
+                <span className="truncate text-[13px] font-semibold text-[#23211c]">{t.label}</span>
+              </span>
+              <span className="truncate text-[11px] text-[#8a8474]">{t.sub}</span>
+            </button>
+          )
+        }
         return (
           <section className="mt-6">
-            <p className="mb-2 text-[11px] uppercase tracking-[0.18em] text-[#a39c8d]">More</p>
-            <div className="grid grid-cols-3 gap-2">
-              {[...statusTiles, ...alertTiles, ...toolTiles].map((t) => <Tile key={t.label} t={t} />)}
+            <div className="mb-2 flex items-center justify-between">
+              <p className="text-[11px] uppercase tracking-[0.18em] text-[#a39c8d]">More</p>
+              <button onClick={() => setPinEdit((v) => !v)} className="text-[11px] font-medium text-[#3d4a32] active:opacity-70">{pinEdit ? 'Done' : 'Edit pins'}</button>
+            </div>
+            {pinEdit && <p className="mb-2 text-[11px] leading-snug text-[#8a8474]">Tap a tile's star to pin it to the quick-access strip at the top.</p>}
+            <div className="flex flex-col gap-4">
+              {groups.map((g) => {
+                const tiles = g.tiles || g.keys.map((k) => byKey[k]).filter(Boolean)
+                if (!tiles.length) return null
+                return (
+                  <div key={g.title}>
+                    <p className="mb-1.5 text-[11px] font-medium tracking-wide text-[#b0a994]">{g.title}</p>
+                    <div className="grid grid-cols-3 gap-2">{tiles.map((t) => <Tile key={`${g.title}_${t.key || t.label}`} t={t} />)}</div>
+                  </div>
+                )
+              })}
             </div>
           </section>
         )
