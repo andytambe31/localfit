@@ -836,41 +836,12 @@ export default function App() {
 
   const navProps = {
     onHome: () => { setView('home'); setOverride(null); window.scrollTo({ top: 0, behavior: 'smooth' }) },
-    onTrain: () => setTraining(true),
-    onFood: () => { setView('home'); setOverride('diet') },
-    onProgress: () => setView('review'),
+    onTrain: () => { setView('train'); setOverride(null); window.scrollTo({ top: 0 }) },
+    onFood: () => { setView('food'); setOverride(null); window.scrollTo({ top: 0 }) },
+    onProgress: () => { setView('review'); setOverride(null); window.scrollTo({ top: 0 }) },
     onMore: () => setMenuOpen(true),
   }
-
-  if (view === 'rewards') {
-    return (
-      <>
-      <div className="mx-auto max-w-xl px-5 pb-24 pt-7 fade-in">
-        <button onClick={() => setView('home')} className="mb-5 inline-flex items-center gap-1 text-sm font-medium text-[#6f6a5d]">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /></svg>
-          Back
-        </button>
-        <RewardsSection state={state} profile={profile} today={today} onClaim={claimReward} />
-      </div>
-      {!overlayOpen && <BottomNav active={null} {...navProps} />}
-      </>
-    )
-  }
-
-  if (view === 'review') {
-    return (
-      <>
-      <div className="mx-auto max-w-xl px-5 pb-24 pt-7 fade-in">
-        <button onClick={() => setView('home')} className="mb-5 inline-flex items-center gap-1 text-sm font-medium text-[#6f6a5d]">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /></svg>
-          Back
-        </button>
-        <ReviewView state={state} today={today} onApply={updateProfile} />
-      </div>
-      {!overlayOpen && <BottomNav active="progress" {...navProps} />}
-      </>
-    )
-  }
+  const navActive = view === 'food' ? 'food' : view === 'train' ? 'train' : view === 'review' ? 'progress' : view === 'rewards' ? null : 'home'
 
   const r = day.routines, w = day.workout, meals = day.meals || {}
   // Today's training call, for the Train tile + movement focus card.
@@ -985,8 +956,9 @@ export default function App() {
   const doArea = (t) => {
     if (t === 'skin') setFlow(skinSlot)
     else if (t === 'hair') setHairFlow(hairSlot)
-    else if (t === 'movement' && !trainCall.rest && !trainedToday) setTraining(true)
-    else setOverride(t)
+    else if (t === 'diet') { setView('food'); window.scrollTo({ top: 0 }) }
+    else if (t === 'movement') { if (!trainCall.rest && !trainedToday) setTraining(true); else { setView('train'); window.scrollTo({ top: 0 }) } }
+    else { setView('home'); setOverride(t) }
   }
   // A training day still to be done is started straight from the coach hero CTA
   // (the separate preview card was removed to keep the landing to four components).
@@ -1026,29 +998,60 @@ export default function App() {
       )}
       {preTrip && <PreTripBanner vac={preTrip} />}
 
-      {/* The coach speaks — directive, one thing at a time, with a button to do it */}
-      <section className="rounded-[28px] bg-[#23291f] px-6 py-7 shadow-[0_18px_40px_-24px_rgba(35,41,31,0.7)]">
-        <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-[#9aa581]">{coach.eyebrow}</p>
-        <h1 className="font-display mt-3 text-[26px] font-semibold leading-[1.16] text-[#f4f1e8]">{coach.headline}</h1>
-        <p className="mt-3 text-[15px] leading-relaxed text-[#cfccba]">{coach.support}</p>
-        {heroCTA && (
-          <button onClick={() => doArea(coach.action.target)}
-            className="mt-5 inline-flex items-center gap-2 rounded-full bg-[#3d4a32] px-5 py-2.5 text-[14px] font-semibold text-[#f4f1e8] active:scale-[0.98]">
-            {heroCTA}
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6" /></svg>
-          </button>
-        )}
-      </section>
+      {/* HOME — the overview dashboard: dated phase, macro targets vs logged,
+          today's checklist, and progress. The single at-a-glance surface. */}
+      {view === 'home' && (
+        <ProgramCenter state={state} profile={profile} today={today}
+          trainSession={trainSession} trainCall={trainCall} trainedToday={trainedToday}
+          onTrain={() => setView('train')} onArea={doArea} onEditTargets={() => setTargetsOpen(true)}
+          onEditSchedule={() => setScheduleOpen(true)} onCardio={() => setCardioOpen(true)} onMobility={() => setYogaOpen(true)} />
+      )}
 
-      {/* The next-session detail (moves, minutes, resume) lives in the command
-          center; the pinned bar above is the always-reachable entry point. */}
-      <div className="mt-4">
-        <StartWorkoutCard trainCall={trainCall} trainSession={trainSession} trainedToday={trainedToday} onTrain={() => setTraining(true)} />
-      </div>
+      {/* FOOD — the dedicated nutrition page: today's meal plan + the full food
+          logger (search / add / scan / AI / mark done) in one place. */}
+      {view === 'food' && (
+        <div className="space-y-4">
+          <h1 className="font-display text-[26px] font-semibold tracking-tight text-[#20201d]">Food</h1>
+          {profile.program
+            ? <ProgramMealPlan state={state} profile={profile} today={today} onLogMeal={logPlannedMeal} onEdit={() => setMealPlanOpen(true)} onOpenFood={() => window.scrollTo({ top: 99999, behavior: 'smooth' })} onBrowse={() => setMealLibOpen(true)} onViewRecipe={() => setMealLibOpen(true)} />
+            : (currentPhaseId(profile) >= 2 && <MealPlanCard state={state} today={today} onOpenFood={() => window.scrollTo({ top: 99999, behavior: 'smooth' })} />)}
+          <DietCard state={state} dateIso={today} day={day}
+            onLog={logFood} onRemove={removeFood} onAdd={addFood} onSaveCustom={saveCustomFood} onImport={importFoods} onLoc={setFoodLoc} onReset={resetFood} onMove={moveFood} onToggleDone={() => patch({ dietClosed: !day.dietClosed })} />
+        </div>
+      )}
 
-      {profile.program
-        ? <ProgramMealPlan state={state} profile={profile} today={today} onLogMeal={logPlannedMeal} onEdit={() => setMealPlanOpen(true)} onOpenFood={() => setOverride('diet')} onBrowse={() => setMealLibOpen(true)} onViewRecipe={() => setMealLibOpen(true)} />
-        : (currentPhaseId(profile) >= 2 && <MealPlanCard state={state} today={today} onOpenFood={() => setOverride('diet')} />)}
+      {/* TRAIN — the dedicated training page: today's session (start / resume /
+          swap), skip + makeup, steps, and training progress. */}
+      {view === 'train' && (
+        <div className="space-y-4">
+          <h1 className="font-display text-[26px] font-semibold tracking-tight text-[#20201d]">Train</h1>
+          <FocusCard focus="movement" day={day} profile={profile} hour={hour} weightLog={state.weightLog || []}
+            state={state} dateIso={today}
+            onStepsDone={setStepsDone}
+            onStartTrain={() => setTraining(true)} train={trainCall}
+            onSwapDay={(dt) => { setPendingSwap(dt); setTraining(true) }}
+            onSkipMove={skipMove} onUndoSkipMove={undoSkipMove} onReflect={logReflection}
+            onStartHair={(slot) => setHairFlow(slot)}
+            onLogFood={logFood} onRemoveFood={removeFood} onAddFood={addFood} onSaveCustom={saveCustomFood} onImportFood={importFoods} onSetLoc={setFoodLoc} onResetFood={resetFood} onMoveFood={moveFood} onToggleDietDone={() => patch({ dietClosed: !day.dietClosed })}
+            onWater={setWater} onWeight={saveWeight} />
+        </div>
+      )}
+
+      {/* PROGRESS — the coach's review: pace, trends, and what to adjust. */}
+      {view === 'review' && (
+        <div className="space-y-4">
+          <h1 className="font-display text-[26px] font-semibold tracking-tight text-[#20201d]">Progress</h1>
+          <ReviewView state={state} today={today} onApply={updateProfile} />
+        </div>
+      )}
+
+      {/* REWARDS — streak-based leisure ladder (reached from the More menu). */}
+      {view === 'rewards' && (
+        <div className="space-y-4">
+          <h1 className="font-display text-[26px] font-semibold tracking-tight text-[#20201d]">Rewards</h1>
+          <RewardsSection state={state} profile={profile} today={today} onClaim={claimReward} />
+        </div>
+      )}
 
       {/* "More" menu — the command center, every secondary feature, and the
           header actions, all off the minimal landing. Opened from the header. */}
@@ -1060,20 +1063,13 @@ export default function App() {
               <button onClick={() => setMenuOpen(false)} aria-label="Close" className="text-[26px] leading-none text-[#a39c8d] active:scale-90">×</button>
             </div>
 
-            <div className="mt-4">
-              <ProgramCenter state={state} profile={profile} today={today}
-                trainSession={trainSession} trainCall={trainCall} trainedToday={trainedToday}
-                onTrain={() => { setMenuOpen(false); setTraining(true) }} onArea={(t) => { setMenuOpen(false); doArea(t) }} onEditTargets={() => setTargetsOpen(true)}
-                onEditSchedule={() => setScheduleOpen(true)} onCardio={() => setCardioOpen(true)} onMobility={() => setYogaOpen(true)} />
-            </div>
-
             {(() => {
         const checkin = weeklyCheckin(state, today)
         const dietDoneToday = !!day.dietClosed
         const statusTiles = [
           { key: 'skin', label: 'Skin', done: skinSlotDone, attn: skinAttn, locked: skinLocked && !skinSlotDone, sub: skinLocked ? skinHint : skinSlotDone ? 'Done' : slotWord(skinSlot), onTap: () => (skinLocked && !skinSlotDone ? null : setFlow(skinSlot)) },
           { key: 'hair', label: 'Hair', done: hairSlotDone, attn: hairAttn, locked: skinLocked && !hairSlotDone, sub: skinLocked ? skinHint : hairSlotDone ? 'Done' : slotWord(hairSlot), onTap: () => (skinLocked && !hairSlotDone ? null : setHairFlow(hairSlot)) },
-          { key: 'diet', label: 'Diet', done: dietDoneToday, sub: dietDoneToday ? 'Closed' : `${proteinNow}g protein`, onTap: () => setOverride('diet') },
+          { key: 'diet', label: 'Diet', done: dietDoneToday, sub: dietDoneToday ? 'Closed' : `${proteinNow}g protein`, onTap: () => setView('food') },
         ]
         const alertTiles = [
           sleepConfirmDue && lastSleep ? { label: 'Confirm sleep', attn: 'attention', sub: lastSleep.minutes != null ? fmtDuration(lastSleep.minutes) : 'Tap to log', onTap: () => setSleepOpen(true) } : null,
@@ -1084,7 +1080,7 @@ export default function App() {
           { key: 'review', label: "Coach's review", sub: 'Progress & pace', onTap: () => setView('review') },
           { key: 'dayplan', label: 'Plan my day', sub: 'AI day plan', onTap: () => setDayPlanOpen(true) },
           { key: 'import', label: 'Import', sub: 'From ChatGPT', onTap: () => setImportOpen(true) },
-          { key: 'weight', label: 'Weigh in', sub: 'Log weight', onTap: () => setOverride('weight') },
+          { key: 'weight', label: 'Weigh in', sub: 'Log weight', onTap: () => { setView('home'); setOverride('weight') } },
           { key: 'supps', label: 'Supplements', sub: 'Your stack', onTap: () => setManageSupps(true) },
           { key: 'bodyfat', label: 'Body fat', sub: 'Estimate', onTap: () => setBfOpen(true) },
           { key: 'metabolism', label: 'Metabolism', sub: 'Measured TDEE', onTap: () => setMetabOpen(true) },
@@ -1140,8 +1136,9 @@ export default function App() {
         document.body
       )}
 
-      {/* The detail card only when you tap an area — otherwise the home stays short */}
-      {focus && (
+      {/* Inline detail card for secondary actions (weigh-in, water, hair) tapped
+          from the More menu — shown on Home only; Food/Train have their own pages. */}
+      {focus && view === 'home' && (
         <div key={focus} ref={(el) => { if (el) requestAnimationFrame(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' })) }} className="focus-swap mt-5 scroll-mt-4">
           <FocusCard
             focus={focus} day={day} profile={profile} hour={hour} weightLog={state.weightLog || []}
@@ -1157,7 +1154,7 @@ export default function App() {
         </div>
       )}
 
-      <p className="mt-9 text-center text-[12px] text-[#a39c8d]">Consistency over intensity. One step at a time.</p>
+      {view === 'home' && <p className="mt-9 text-center text-[12px] text-[#a39c8d]">Consistency over intensity. One step at a time.</p>}
 
       {dayPlanOpen && <DayPlanModal state={state} today={today} onSave={(plan) => { saveDayPlan(plan); setDayPlanOpen(false) }} onClose={() => setDayPlanOpen(false)} />}
 
@@ -1265,7 +1262,7 @@ export default function App() {
           onSave={(sleep) => { saveSleep(sleep); setSleepOpen(false) }} />
       )}
     </div>
-    {!overlayOpen && <BottomNav active={focus === 'diet' ? 'food' : 'home'} {...navProps} />}
+    {!overlayOpen && <BottomNav active={navActive} {...navProps} />}
     </>
   )
 }
