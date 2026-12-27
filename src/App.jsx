@@ -23,6 +23,7 @@ import { allPhotos, putPhoto, deletePhoto, compressImage, POSES } from './photos
 import { EXPORT_LENSES, buildDayPlanPrompt, parseDayPlan } from './statsExport'
 import { buildWeightTimeline } from './timeline'
 import { measuredMetabolism, calibrationPatch } from './metabolism'
+import { scanDays, applyCompleteness, trackedDimensions, resolveRules, labelFor, DIMENSIONS, markerFor } from './completeness'
 import { SKIP_REASONS, skipRecord, movementAccount, stepsHit } from './makeup'
 import { buildReflectionPrompt, parseReflection } from './reflect'
 import { activeVacation, upcomingVacation, returnWindow, vacationBudget, reassurance } from './vacation'
@@ -148,6 +149,7 @@ export default function App() {
   const [diaryOpen, setDiaryOpen] = useState(false) // success-heatmap diary (declared before overlayOpen uses it)
   const [recipesOpen, setRecipesOpen] = useState(false) // guided recipe flow (declared before overlayOpen uses it)
   const [mealLibOpen, setMealLibOpen] = useState(false) // recipe library (browse / log / custom CRUD)
+  const [auditOpen, setAuditOpen] = useState(false) // day-data completeness audit + migration
   const [menuOpen, setMenuOpen] = useState(false) // "More" menu — everything off the minimal landing
   const [groceriesOpen, setGroceriesOpen] = useState(false) // pantry stock + shopping list (declared before overlayOpen uses it)
   const [journeyView, setJourneyView] = useState(null) // 'skin'|'lean'|'sleep' — full journey detail page
@@ -180,7 +182,7 @@ export default function App() {
   // NB: dayPlanOpen is intentionally NOT here — DayPlanModal manages its own body
   // scroll lock (like the food/reflect/stats modals). Adding it too double-locks
   // and leaves the page frozen after close.
-  const overlayOpen = !!flow || !!hairFlow || training || manageProducts || manageSupps || targetsOpen || scheduleOpen || mealPlanOpen || importOpen || prepOpen || checkinOpen || liftsOpen || diaryOpen || !!recipesOpen || mealLibOpen || menuOpen || groceriesOpen || !!journeyView || sleepOpen || booting
+  const overlayOpen = !!flow || !!hairFlow || training || manageProducts || manageSupps || targetsOpen || scheduleOpen || mealPlanOpen || importOpen || prepOpen || checkinOpen || liftsOpen || diaryOpen || !!recipesOpen || mealLibOpen || auditOpen || menuOpen || groceriesOpen || !!journeyView || sleepOpen || booting
   useEffect(() => {
     if (!overlayOpen) return
     const { overflow, position, width } = document.body.style
@@ -576,6 +578,21 @@ export default function App() {
     setCardioOpen(false)
     setPending(true)
     scheduleSync()
+  }
+
+  // Day-completeness migration — mark every day complete/incomplete/empty (and,
+  // when asked, drop truly-empty days). Non-destructive by default; returns the
+  // run summary so the audit UI can report what changed.
+  function runCompleteness(opts = {}) {
+    const r = applyCompleteness(state, state.profile || {}, opts)
+    setState(() => { saveLocal(r.state); return r.state })
+    setPending(true)
+    scheduleSync()
+    return { changed: r.changed, pruned: r.pruned, summary: r.summary }
+  }
+  // Update the owner's custom completeness rules (which dimensions must count).
+  function setCompletenessRules(patch) {
+    updateProfile({ completenessRules: { ...(profile.completenessRules || {}), ...patch } })
   }
   // Morning resting heart rate — the headline heart biomarker, trended over time.
   function saveRestingHr(bpm) { if (bpm > 0) patch({ restingHr: bpm }) }
@@ -1092,6 +1109,7 @@ export default function App() {
           { key: 'share', label: 'Share', sub: "Today's card", onTap: () => setShareOpen(true) },
           { key: 'backup', label: 'Backup', sub: 'Export data', onTap: () => setBackupOpen(true) },
           { key: 'schedule', label: 'Schedule', sub: 'Weekly split', onTap: () => setScheduleOpen(true) },
+          { key: 'audit', label: 'Day audit', sub: 'Clean up data', onTap: () => setAuditOpen(true) },
         ]
         const byKey = {}
         for (const t of [...statusTiles, ...alertTiles, ...toolTiles]) if (t.key) byKey[t.key] = t
@@ -1100,7 +1118,7 @@ export default function App() {
           { title: 'Food', keys: ['recipes', 'groceries', 'import'] },
           { title: 'Body', keys: ['weight', 'bodyfat', 'metabolism', 'lifts'] },
           { title: 'Plan & tools', keys: ['review', 'dayplan', 'diary', 'supps', 'rewards'] },
-          { title: 'Data', keys: ['share', 'backup', 'schedule'] },
+          { title: 'Data', keys: ['share', 'backup', 'schedule', 'audit'] },
         ]
         // Tapping any tile closes the menu first, then runs its action (so an
         // inline food/weight card lands on the now-visible landing).
@@ -1241,6 +1259,7 @@ export default function App() {
       {diaryOpen && <DiaryView state={state} profile={profile} today={today} onClose={() => setDiaryOpen(false)} />}
       {recipesOpen && <RecipeFlow state={state} dateIso={today} initialRecipeId={typeof recipesOpen === 'string' ? recipesOpen : null} onLog={logFood} onClose={() => setRecipesOpen(false)} />}
       {mealLibOpen && <MealLibrary state={state} profile={profile} today={today} onLog={logRecipe} onToggleFav={toggleFavRecipe} onSaveRecipe={saveRecipe} onDeleteRecipe={deleteRecipe} onClose={() => setMealLibOpen(false)} />}
+      {auditOpen && <DayAuditModal state={state} profile={profile} onRun={runCompleteness} onSetRules={setCompletenessRules} onClose={() => setAuditOpen(false)} />}
       {groceriesOpen && <GroceriesView state={state} today={today} onStock={setStock} onHaul={logHaul} onClose={() => setGroceriesOpen(false)} />}
 
       {journeyView && (
@@ -1264,6 +1283,123 @@ export default function App() {
     </div>
     {!overlayOpen && <BottomNav active={navActive} {...navProps} />}
     </>
+  )
+}
+
+// Day audit — gives the app (and the owner) explicit context on which logged
+// days are actually usable. Shows the complete/incomplete/empty breakdown, lets
+// the owner tune which dimensions a "complete day" must have, and runs the
+// non-destructive marking migration (optionally pruning truly-empty days).
+function DayAuditModal({ state, profile, onRun, onSetRules, onClose }) {
+  const [result, setResult] = useState(null)
+  const [confirmPrune, setConfirmPrune] = useState(false)
+  const scan = useMemo(() => scanDays(state, profile), [state, profile])
+  const rules = resolveRules(profile)
+  const expected = new Set(scan.tracked)
+
+  const toggleDim = (key) => {
+    const req = new Set(rules.require)
+    const ign = new Set(rules.ignore)
+    if (expected.has(key)) { ign.add(key); req.delete(key) }       // was counted → ignore it
+    else { req.add(key); ign.delete(key) }                          // was ignored → count it
+    onSetRules({ require: [...req], ignore: [...ign] })
+    setResult(null)
+  }
+
+  const runMark = () => { const r = onRun({}); setResult(r ? `Marked ${r.changed} day${r.changed === 1 ? '' : 's'} — ${r.summary.complete} complete, ${r.summary.incomplete} incomplete, ${r.summary.empty} empty.` : null); setConfirmPrune(false) }
+  const runPrune = () => { const r = onRun({ pruneEmpty: true }); setResult(r ? `Removed ${r.pruned} empty day${r.pruned === 1 ? '' : 's'}; marked the rest.` : null); setConfirmPrune(false) }
+
+  const stat = (n, label, tone) => (
+    <div className={`flex-1 rounded-2xl border px-3 py-3 text-center ${tone}`}>
+      <div className="font-display text-[26px] font-semibold leading-none">{n}</div>
+      <div className="mt-1 text-[11px] uppercase tracking-[0.14em]">{label}</div>
+    </div>
+  )
+
+  return createPortal(
+    <div className="fixed inset-0 z-[70] overflow-y-auto overscroll-none bg-[#f1ede4] fade-in">
+      <div className="mx-auto w-full max-w-xl px-5 pb-16">
+        <div className="sticky top-0 z-10 -mx-5 flex items-center justify-between border-b border-[#e6dfd0] bg-[#f1ede4] px-5 py-4">
+          <h2 className="font-display text-[22px] font-semibold text-[#23211c]">Day audit</h2>
+          <button onClick={onClose} aria-label="Close" className="text-[26px] leading-none text-[#a39c8d] active:scale-90">×</button>
+        </div>
+
+        <p className="mt-4 text-[13px] leading-relaxed text-[#6f6a5d]">
+          Across your {scan.total} logged day{scan.total === 1 ? '' : 's'}, here's what the app can actually use.
+          A day counts as complete when it has the dimensions you normally track.
+        </p>
+
+        <div className="mt-4 flex gap-2">
+          {stat(scan.tally.complete, 'Complete', 'border-[#cdd6bd] bg-[#eef0e6] text-[#3d4a32]')}
+          {stat(scan.tally.incomplete, 'Incomplete', 'border-[#e0c9a8] bg-[#f7ecd6] text-[#8a5a1e]')}
+          {stat(scan.tally.empty, 'Empty', 'border-[#e0d9c9] bg-[#f4f1e8] text-[#8a8474]')}
+        </div>
+
+        <h3 className="mt-7 text-[11px] font-medium uppercase tracking-[0.18em] text-[#a39c8d]">What counts as a complete day</h3>
+        <p className="mt-1 text-[12px] leading-snug text-[#8a8474]">Learned from your history. Tap a row to force it in or out of the definition.</p>
+        <div className="mt-2.5 flex flex-col gap-1.5">
+          {DIMENSIONS.map((dim) => {
+            const pct = Math.round((scan.coverage[dim.key] || 0) * 100)
+            const on = expected.has(dim.key)
+            const forced = rules.require.includes(dim.key)
+            const muted = rules.ignore.includes(dim.key)
+            return (
+              <button key={dim.key} onClick={() => toggleDim(dim.key)}
+                className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-left active:scale-[0.99] ${on ? 'border-[#cdd6bd] bg-[#fbfcf8]' : 'border-[#e6dfd0] bg-[#f4f1e8] opacity-70'}`}>
+                <span className="flex items-center gap-2.5">
+                  <span className={`h-2 w-2 shrink-0 rounded-full ${on ? 'bg-[#3d4a32]' : 'bg-[#cfc7b5]'}`} />
+                  <span className="text-[14px] font-medium text-[#23211c]">{dim.label}</span>
+                  {forced && <span className="rounded-full bg-[#e3ead5] px-1.5 py-0.5 text-[10px] font-semibold text-[#3d4a32]">required</span>}
+                  {muted && <span className="rounded-full bg-[#ebe6da] px-1.5 py-0.5 text-[10px] font-semibold text-[#8a8474]">ignored</span>}
+                </span>
+                <span className="text-[12px] tabular-nums text-[#8a8474]">{pct}% of days · {on ? 'counts' : 'ignored'}</span>
+              </button>
+            )
+          })}
+        </div>
+
+        {scan.incompleteDays.length > 0 && (
+          <>
+            <h3 className="mt-7 text-[11px] font-medium uppercase tracking-[0.18em] text-[#a39c8d]">Incomplete days ({scan.incompleteDays.length})</h3>
+            <div className="mt-2.5 flex flex-col gap-1.5">
+              {scan.incompleteDays.slice(0, 40).map((d) => (
+                <div key={d.date} className="flex items-center justify-between rounded-xl border border-[#e6dfd0] bg-[#fbf9f3] px-3.5 py-2.5">
+                  <span className="text-[13px] font-medium text-[#3a362c]">{d.date}</span>
+                  <span className="text-[12px] text-[#8a5a1e]">missing {d.missing.map(labelFor).join(', ')}</span>
+                </div>
+              ))}
+              {scan.incompleteDays.length > 40 && <p className="px-1 text-[12px] text-[#a39c8d]">+{scan.incompleteDays.length - 40} more</p>}
+            </div>
+          </>
+        )}
+
+        {result && <p className="mt-6 rounded-xl border border-[#cdd6bd] bg-[#eef0e6] px-3.5 py-2.5 text-[13px] text-[#3d4a32]">{result}</p>}
+
+        <div className="mt-6 flex flex-col gap-2.5">
+          <button onClick={runMark} className="w-full rounded-full bg-[#3d4a32] px-5 py-3.5 text-[15px] font-semibold text-[#f4f1e8] active:scale-[0.98]">
+            Mark all {scan.total} days
+          </button>
+          <p className="px-1 text-[12px] leading-snug text-[#8a8474]">Tags each day complete / incomplete / empty so trends and the metabolism read can skip half-logged days. Nothing is deleted.</p>
+
+          {scan.tally.empty > 0 && (
+            confirmPrune ? (
+              <div className="rounded-xl border border-[#e0b4b4] bg-[#f7dede] px-3.5 py-3">
+                <p className="text-[13px] text-[#8a2e2e]">Delete {scan.tally.empty} empty day{scan.tally.empty === 1 ? '' : 's'} with no logged data? This can't be undone here.</p>
+                <div className="mt-2.5 flex gap-2">
+                  <button onClick={runPrune} className="flex-1 rounded-full bg-[#8a2e2e] px-4 py-2.5 text-[13px] font-semibold text-[#f7ece6] active:scale-[0.98]">Delete them</button>
+                  <button onClick={() => setConfirmPrune(false)} className="flex-1 rounded-full border border-[#d8c0c0] px-4 py-2.5 text-[13px] font-medium text-[#8a5a5a] active:scale-95">Keep</button>
+                </div>
+              </div>
+            ) : (
+              <button onClick={() => setConfirmPrune(true)} className="w-full rounded-full border border-[#d8c0c0] bg-[#faf0ee] px-5 py-3 text-[14px] font-semibold text-[#8a2e2e] active:scale-[0.98]">
+                Delete {scan.tally.empty} empty day{scan.tally.empty === 1 ? '' : 's'}
+              </button>
+            )
+          )}
+        </div>
+      </div>
+    </div>,
+    document.body
   )
 }
 

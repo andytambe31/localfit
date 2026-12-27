@@ -251,6 +251,7 @@ src/skincare.js      skincare planning engine (pure)
 src/SkincareFlow.jsx guided full-screen routine flow
 src/sleep.js         sleep inference + scoring (pure)
 src/metabolism.js    measured maintenance/TDEE from logs (pure): completeKcal, regress, maintenanceOverWindow, bestWindow, measuredMetabolism, calibrationPatch
+src/completeness.js  day-completeness engine (pure): DIMENSIONS, dayPresence, dimensionCoverage, trackedDimensions (adaptive), dayCompleteness, scanDays, applyCompleteness (non-destructive marking + optional empty-day prune). DayAuditModal (App.jsx) is the UI; "Day audit" tile in the More menu Data section
 src/config.js        API_BASE
 src/index.css        theme, fonts, all animations + reduced-motion guard
 server/index.mjs     Express backend: /api/state, /api/sync, /api/day, /api/weight, /api/health; mergeStates; CORS/PNA; optional HTTPS
