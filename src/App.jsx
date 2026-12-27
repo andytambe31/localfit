@@ -13,7 +13,8 @@ import { trainingPhase } from './periodize'
 import { currentPhaseId, currentPhase, phaseDef, startPhasePatch, nextPhaseId, phaseElapsed, PHASE_DEFS } from './phase'
 import { PROGRAM, DEFAULT_TARGETS, programPhase, programProgress, phaseProgress, programWindow } from './program'
 import { WEEKLY_SCHEDULE_DEFAULT, WEEKDAY_LABEL, SESSION_OPTIONS, scheduleFor, templateFor } from './schedule'
-import { MEAL_LIBRARY, MEAL_LIST, SLOTS, SLOT_LABEL, mealById, planFor, mealPlanForDate, planDayTotals, mealEntry, WEEKLY_MEAL_PLAN_DEFAULT, weeklyGroceryPlan } from './meals'
+import { MEAL_LIBRARY, MEAL_LIST, SLOTS, SLOT_LABEL, mealById, planFor, mealPlanForDate, planDayTotals, mealEntry, WEEKLY_MEAL_PLAN_DEFAULT, weeklyGroceryPlan, allMeals, toggleFavorite, normalizeRecipe, makeCustomId, removeMealPatch } from './meals'
+import MealLibrary from './MealLibrary'
 import { DEFAULT_SUPPS, LOOSE_SKIN_NOTE, SUPPLEMENTS, suppsDue, suppGroupsForDay } from './supps'
 import { weeklyCheckin, deficitCoach } from './adapt'
 import { buildReview } from './review'
@@ -146,6 +147,7 @@ export default function App() {
   const [liftsOpen, setLiftsOpen] = useState(false) // PRs / best-lifts view (declared before overlayOpen uses it)
   const [diaryOpen, setDiaryOpen] = useState(false) // success-heatmap diary (declared before overlayOpen uses it)
   const [recipesOpen, setRecipesOpen] = useState(false) // guided recipe flow (declared before overlayOpen uses it)
+  const [mealLibOpen, setMealLibOpen] = useState(false) // recipe library (browse / log / custom CRUD)
   const [groceriesOpen, setGroceriesOpen] = useState(false) // pantry stock + shopping list (declared before overlayOpen uses it)
   const [journeyView, setJourneyView] = useState(null) // 'skin'|'lean'|'sleep' — full journey detail page
   const [shareOpen, setShareOpen] = useState(false) // Instagram-ready daily summary card
@@ -177,7 +179,7 @@ export default function App() {
   // NB: dayPlanOpen is intentionally NOT here — DayPlanModal manages its own body
   // scroll lock (like the food/reflect/stats modals). Adding it too double-locks
   // and leaves the page frozen after close.
-  const overlayOpen = !!flow || !!hairFlow || training || manageProducts || manageSupps || targetsOpen || scheduleOpen || mealPlanOpen || importOpen || prepOpen || checkinOpen || liftsOpen || diaryOpen || !!recipesOpen || groceriesOpen || !!journeyView || sleepOpen || booting
+  const overlayOpen = !!flow || !!hairFlow || training || manageProducts || manageSupps || targetsOpen || scheduleOpen || mealPlanOpen || importOpen || prepOpen || checkinOpen || liftsOpen || diaryOpen || !!recipesOpen || mealLibOpen || groceriesOpen || !!journeyView || sleepOpen || booting
   useEffect(() => {
     if (!overlayOpen) return
     const { overflow, position, width } = document.body.style
@@ -614,6 +616,25 @@ export default function App() {
   function logPlannedMeal(meal, slot) {
     importFoods([mealEntry(meal, slot, Date.now())])
   }
+  // --- recipe library: log a scaled recipe as ONE consumed entry; favorite +
+  // custom-recipe CRUD, all persisted on the profile so they survive the merge. ---
+  function logRecipe(meal, slot, servings = 1) {
+    importFoods([mealEntry(meal, slot, Date.now(), servings)])
+  }
+  function toggleFavRecipe(id) {
+    updateProfile({ favoriteMeals: toggleFavorite(profile, id) })
+  }
+  // Create or edit a custom recipe. Editing a seeded recipe stores a custom
+  // override under its id. Returns the id so the UI can open the saved recipe.
+  function saveRecipe(input, editId) {
+    const id = editId || makeCustomId(input.name, profile)
+    const rec = normalizeRecipe(input, id)
+    updateProfile({ customMeals: { ...(profile.customMeals || {}), [id]: rec } })
+    return id
+  }
+  function deleteRecipe(id) {
+    updateProfile(removeMealPatch(profile, id))
+  }
   // Apply a validated ChatGPT import payload to the relevant day. Snapshots the
   // target day (+ its weigh-in) first so the import can be undone. Transactional:
   // one setState, all ops applied or none.
@@ -1022,7 +1043,7 @@ export default function App() {
         onEditSchedule={() => setScheduleOpen(true)} onCardio={() => setCardioOpen(true)} onMobility={() => setYogaOpen(true)} />
 
       {profile.program
-        ? <ProgramMealPlan state={state} profile={profile} today={today} onLogMeal={logPlannedMeal} onEdit={() => setMealPlanOpen(true)} onOpenFood={() => setOverride('diet')} />
+        ? <ProgramMealPlan state={state} profile={profile} today={today} onLogMeal={logPlannedMeal} onEdit={() => setMealPlanOpen(true)} onOpenFood={() => setOverride('diet')} onBrowse={() => setMealLibOpen(true)} onViewRecipe={() => setMealLibOpen(true)} />
         : (currentPhaseId(profile) >= 2 && <MealPlanCard state={state} today={today} onOpenFood={() => setOverride('diet')} />)}
 
       {/* Everything else lives in one "More" hub so the landing stays to four
@@ -1051,7 +1072,7 @@ export default function App() {
           { label: 'Metabolism', sub: 'Measured TDEE', onTap: () => setMetabOpen(true) },
           { label: 'Diary', sub: 'History', onTap: () => setDiaryOpen(true) },
           { label: 'Lifts', sub: 'PRs', onTap: () => setLiftsOpen(true) },
-          { label: 'Recipes', sub: 'Meals', onTap: () => setRecipesOpen(true) },
+          { label: 'Recipes', sub: 'Library', onTap: () => setMealLibOpen(true) },
           { label: 'Groceries', sub: lowCount(state) ? `${lowCount(state)} to restock` : 'Pantry', onTap: () => setGroceriesOpen(true) },
           { label: 'Rewards', sub: 'Streaks', onTap: () => setView('rewards') },
         ]
@@ -1077,7 +1098,7 @@ export default function App() {
 
       {/* The detail card only when you tap an area — otherwise the home stays short */}
       {focus && (
-        <div key={focus} className="focus-swap mt-5">
+        <div key={focus} ref={(el) => { if (el) requestAnimationFrame(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' })) }} className="focus-swap mt-5 scroll-mt-4">
           <FocusCard
             focus={focus} day={day} profile={profile} hour={hour} weightLog={state.weightLog || []}
             state={state} dateIso={today}
@@ -1178,6 +1199,7 @@ export default function App() {
       {liftsOpen && <LiftsView state={state} today={today} onClose={() => setLiftsOpen(false)} />}
       {diaryOpen && <DiaryView state={state} profile={profile} today={today} onClose={() => setDiaryOpen(false)} />}
       {recipesOpen && <RecipeFlow state={state} dateIso={today} initialRecipeId={typeof recipesOpen === 'string' ? recipesOpen : null} onLog={logFood} onClose={() => setRecipesOpen(false)} />}
+      {mealLibOpen && <MealLibrary state={state} profile={profile} today={today} onLog={logRecipe} onToggleFav={toggleFavRecipe} onSaveRecipe={saveRecipe} onDeleteRecipe={deleteRecipe} onClose={() => setMealLibOpen(false)} />}
       {groceriesOpen && <GroceriesView state={state} today={today} onStock={setStock} onHaul={logHaul} onClose={() => setGroceriesOpen(false)} />}
 
       {journeyView && (
@@ -3061,7 +3083,7 @@ function PrepCard({ prep, done, onToggle, onGroceries }) {
 // Program meal plan — today's planned meals (A–G) with estimated macros, the
 // computed planned-day total vs targets (only states "meets" from the math), and a
 // one-tap log for each meal. Editable via the per-day meal plan editor.
-function ProgramMealPlan({ state, profile, today, onLogMeal, onEdit, onOpenFood }) {
+function ProgramMealPlan({ state, profile, today, onLogMeal, onEdit, onOpenFood, onBrowse }) {
   const mt = macroTargets(state)
   const { rows, totals, meets } = planDayTotals(profile, today, { ...mt, kcalMin: mt.kcal - 100, kcalMax: mt.kcal + 50, fiberMin: mt.fiberMin })
   if (!rows.length) return null
@@ -3075,7 +3097,10 @@ function ProgramMealPlan({ state, profile, today, onLogMeal, onEdit, onOpenFood 
     <div className="mt-3 rounded-3xl border border-[#e6dfd0] bg-[#fbf9f3] p-4">
       <div className="flex items-baseline justify-between">
         <h3 className="font-display text-[17px] font-semibold text-[#23211c]">Today's meals</h3>
-        <button onClick={onEdit} className="text-[11px] font-medium text-[#3d4a32] active:opacity-70">Edit plan</button>
+        <div className="flex items-center gap-3">
+          <button onClick={onBrowse} className="text-[11px] font-medium text-[#3d4a32] active:opacity-70">Browse recipes</button>
+          <button onClick={onEdit} className="text-[11px] font-medium text-[#8a8474] active:opacity-70">Edit plan</button>
+        </div>
       </div>
       <div className="mt-2 flex flex-col divide-y divide-[#ece5d7]">
         {rows.map(({ slot, meal }) => {
@@ -3108,7 +3133,7 @@ function MealPlanModal({ profile, today, onClose, onSave }) {
   const [plan, setPlan] = useState(() => ({ ...planFor(profile) }))
   const dayPlan = plan[wd] || {}
   const setSlot = (slot, mealId) => setPlan((p) => ({ ...p, [wd]: { ...(p[wd] || {}), [slot]: mealId } }))
-  const options = (slot) => MEAL_LIST.filter((m) => m.slots.includes(slot))
+  const options = (slot) => allMeals(profile).filter((m) => (m.slots || [m.category]).includes(slot))
 
   return createPortal(
     <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/40 p-3 sm:items-center fade-in" onClick={onClose}>
