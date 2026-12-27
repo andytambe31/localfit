@@ -1027,7 +1027,7 @@ export default function App() {
           <h1 className="font-display text-[26px] font-semibold tracking-tight text-[#20201d]">Train</h1>
           <FocusCard focus="movement" day={day} profile={profile} hour={hour} weightLog={state.weightLog || []}
             state={state} dateIso={today}
-            onStepsDone={setStepsDone}
+            onStepsDone={setStepsDone} onCardio={() => setCardioOpen(true)}
             onStartTrain={() => setTraining(true)} train={trainCall}
             onSwapDay={(dt) => { setPendingSwap(dt); setTraining(true) }}
             onSkipMove={skipMove} onUndoSkipMove={undoSkipMove} onReflect={logReflection}
@@ -1547,7 +1547,7 @@ function StepsToggle({ done, target, onDone }) {
   )
 }
 
-function FocusCard({ focus, day, profile, hour, weightLog, state, dateIso, onStepsDone, onStartTrain, train, onSwapDay, onSkipMove, onUndoSkipMove, onReflect, onStartHair, onLogFood, onRemoveFood, onAddFood, onSaveCustom, onImportFood, onSetLoc, onResetFood, onMoveFood, onToggleDietDone, onWater, onWeight }) {
+function FocusCard({ focus, day, profile, hour, weightLog, state, dateIso, onStepsDone, onStartTrain, train, onSwapDay, onSkipMove, onUndoSkipMove, onReflect, onStartHair, onCardio, onLogFood, onRemoveFood, onAddFood, onSaveCustom, onImportFood, onSetLoc, onResetFood, onMoveFood, onToggleDietDone, onWater, onWeight }) {
   const r = day.routines, w = day.workout, meals = day.meals || {}
   return (
     <section className="rounded-3xl border border-[#e6dfd0] bg-[#fbf9f3] p-5 shadow-[0_2px_10px_-6px_rgba(60,55,40,0.25)]">
@@ -1621,8 +1621,29 @@ function FocusCard({ focus, day, profile, hour, weightLog, state, dateIso, onSte
           {onSkipMove && !train?.rest && (!train?.active && !train?.done || day.workout?.skip) && (
             <MoveSkip kind="gym" skip={day.workout?.skip} planned={train?.label} onSkip={onSkipMove} onUndo={onUndoSkipMove} onReflect={onReflect} />
           )}
-          <StepsToggle done={stepsHit(day, profile.stepTarget)} target={profile.stepTarget} skipped={day.stepsSkip} onDone={onStepsDone} />
-          {onSkipMove && !stepsHit(day, profile.stepTarget) && <MoveSkip kind="steps" skip={day.stepsSkip} onSkip={onSkipMove} onUndo={onUndoSkipMove} onReflect={onReflect} />}
+          {(() => {
+            const cMin = Number(day.cardio?.minutes) || 0
+            const cDone = !!(day.cardio?.done || cMin > 0)
+            const cWk = cardioMinutesInWindow(state.days || {}, dateIso, 7)
+            const cTgt = rampTargetMin(state, dateIso)
+            return cDone ? (
+              <div className="flex items-center justify-between rounded-2xl border border-[#cdd6b8] bg-[#eef0e6] px-4 py-3">
+                <span className="flex items-center gap-2.5">
+                  <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#3d4a32]"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#f4f1e8" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg></span>
+                  <span className="text-[14px] font-medium text-[#23291f]">Cardio {cMin} min done · {cWk}/{cTgt} min this week</span>
+                </span>
+                {onCardio && <button onClick={onCardio} className="shrink-0 text-[12px] font-medium text-[#7d8a5f] active:opacity-70">Edit</button>}
+              </div>
+            ) : (
+              <button onClick={onCardio} className="flex w-full items-center justify-between rounded-2xl border border-[#d8d1c2] bg-[#fbf9f3] px-4 py-3 active:scale-[0.99]">
+                <span className="flex items-center gap-2.5">
+                  <span className="h-6 w-6 shrink-0 rounded-full border-2 border-[#cfc7b5]" />
+                  <span className="text-[14px] font-medium text-[#3a362c]">Zone 2 cardio</span>
+                </span>
+                <span className="text-[12px] text-[#8a8474]">{cWk}/{cTgt} min this week</span>
+              </button>
+            )
+          })()}
           <TrainingProgress state={state} />
         </div>
       )}
@@ -3371,7 +3392,13 @@ function ProgramCenter({ state, profile, today, trainSession, trainCall, trained
     todayRows.push({ key: 'train', label: 'Recovery day', sub: "Rotation's four are in — walk, mobility, recover", done: trainedToday, onTap: onMobility })
     todayRows.push({ key: 'mob', label: 'Mobility ~10 min', sub: 'Hips, ankles, t-spine, shoulders', done: false, onTap: onMobility })
   }
-  todayRows.push({ key: 'steps', label: `Steps ${Math.round(stepTarget / 1000)}k`, sub: stepsIn ? 'Done' : 'Get on your feet', done: stepsIn, onTap: () => onArea('movement') })
+  // Gym-machine Zone-2 cardio replaces the old 10k-steps goal (Quincy: no more
+  // step-friendly commute). Tracks weekly minutes vs the ramp target; tap to log.
+  const cardioWk = cardioMinutesInWindow(state.days || {}, today, 7)
+  const cardioTgt = rampTargetMin(state, today)
+  const cardioMin = Number(day.cardio?.minutes) || 0
+  const cardioToday = !!(day.cardio?.done || cardioMin > 0)
+  todayRows.push({ key: 'cardio', label: cardioToday ? `Cardio ${cardioMin} min` : 'Zone 2 cardio', sub: `${cardioWk}/${cardioTgt} min this week${cardioToday ? '' : ' — log a session'}`, done: cardioToday, onTap: onCardio })
   todayRows.push({ key: 'water', label: `Water ${water}/${waterTarget}`, sub: water >= waterTarget ? 'Hydrated' : 'glasses', done: water >= waterTarget, onTap: () => onArea('water') })
   if (sleepMin) todayRows.push({ key: 'sleep', label: `Sleep ${Math.floor(sleepMin / 60)}h ${sleepMin % 60}m`, sub: 'Last night', done: sleepMin >= (profile.sleepTargetHours || 7) * 60 })
 
