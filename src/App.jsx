@@ -852,7 +852,7 @@ export default function App() {
         </button>
         <RewardsSection state={state} profile={profile} today={today} onClaim={claimReward} />
       </div>
-      <BottomNav active={null} {...navProps} />
+      {!overlayOpen && <BottomNav active={null} {...navProps} />}
       </>
     )
   }
@@ -867,7 +867,7 @@ export default function App() {
         </button>
         <ReviewView state={state} today={today} onApply={updateProfile} />
       </div>
-      <BottomNav active="progress" {...navProps} />
+      {!overlayOpen && <BottomNav active="progress" {...navProps} />}
       </>
     )
   }
@@ -1265,7 +1265,7 @@ export default function App() {
           onSave={(sleep) => { saveSleep(sleep); setSleepOpen(false) }} />
       )}
     </div>
-    <BottomNav active={focus === 'diet' ? 'food' : 'home'} {...navProps} />
+    {!overlayOpen && <BottomNav active={focus === 'diet' ? 'food' : 'home'} {...navProps} />}
     </>
   )
 }
