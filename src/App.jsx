@@ -834,27 +834,41 @@ export default function App() {
   const preTrip = upcomingVacation(state, today) // night-before nudge
   const ret = returnWindow(state, today)         // just-back re-entry window (hides weigh-ins)
 
+  const navProps = {
+    onHome: () => { setView('home'); setOverride(null); window.scrollTo({ top: 0, behavior: 'smooth' }) },
+    onTrain: () => setTraining(true),
+    onFood: () => { setView('home'); setOverride('diet') },
+    onProgress: () => setView('review'),
+    onMore: () => setMenuOpen(true),
+  }
+
   if (view === 'rewards') {
     return (
-      <div className="mx-auto max-w-xl px-5 pb-16 pt-7 fade-in">
+      <>
+      <div className="mx-auto max-w-xl px-5 pb-24 pt-7 fade-in">
         <button onClick={() => setView('home')} className="mb-5 inline-flex items-center gap-1 text-sm font-medium text-[#6f6a5d]">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /></svg>
           Back
         </button>
         <RewardsSection state={state} profile={profile} today={today} onClaim={claimReward} />
       </div>
+      <BottomNav active={null} {...navProps} />
+      </>
     )
   }
 
   if (view === 'review') {
     return (
-      <div className="mx-auto max-w-xl px-5 pb-16 pt-7 fade-in">
+      <>
+      <div className="mx-auto max-w-xl px-5 pb-24 pt-7 fade-in">
         <button onClick={() => setView('home')} className="mb-5 inline-flex items-center gap-1 text-sm font-medium text-[#6f6a5d]">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /></svg>
           Back
         </button>
         <ReviewView state={state} today={today} onApply={updateProfile} />
       </div>
+      <BottomNav active="progress" {...navProps} />
+      </>
     )
   }
 
@@ -987,32 +1001,12 @@ export default function App() {
   return (
     <>
     {booting && <Splash leaving={bootLeaving} />}
-    <div className="mx-auto max-w-xl px-5 pb-16 pt-7 fade-in">
+    <div className="mx-auto max-w-xl px-5 pb-24 pt-7 fade-in">
       <div className="mb-3 flex items-baseline justify-between">
         <span className="font-display text-lg font-semibold tracking-tight text-[#20201d]">localfit</span>
-        <div className="flex items-center gap-3">
-          <span className="text-[11px] uppercase tracking-[0.18em] text-[#a39c8d]">{prettyToday(today)}</span>
-          <button onClick={() => setMenuOpen(true)} aria-label="Open menu" className="flex items-center gap-1.5 rounded-full border border-[#ddd5c5] bg-[#fbf9f3] px-3 py-1.5 text-[12px] font-medium text-[#3d4a32] active:scale-95">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="3" y1="6" x2="21" y2="6" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="18" x2="21" y2="18" /></svg>
-            More
-          </button>
-        </div>
+        <span className="text-[11px] uppercase tracking-[0.18em] text-[#a39c8d]">{prettyToday(today)}</span>
       </div>
 
-      {/* Pinned quick actions — the two things you open the app for stay stuck to
-          the top of the screen as you scroll the rest of the page. */}
-      <div className="sticky top-0 z-30 -mx-5 mb-4 border-b border-[#e3dccc] bg-[#f1ede4]/95 px-5 py-2.5 backdrop-blur-sm">
-        <div className="grid grid-cols-2 gap-2">
-          <button onClick={() => setTraining(true)} className="flex items-center justify-center gap-2 rounded-full bg-[#3d4a32] px-3.5 py-2.5 text-[#f4f1e8] active:scale-[0.98]">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M6.5 6.5h11M6.5 17.5h11M4 9v6M20 9v6M8 10v4M16 10v4" /></svg>
-            <span className="truncate text-[13px] font-semibold">{trainCall?.active ? 'Resume workout' : trainedToday ? 'Train again' : (trainCall?.rest || trainSession?.dayType === 'rest') ? 'Rest day' : `Start ${trainCall?.label || ''} workout`}</span>
-          </button>
-          <button onClick={() => setOverride('diet')} className="flex items-center justify-center gap-2 rounded-full border border-[#d4ccbb] bg-[#fbf9f3] px-3.5 py-2.5 text-[#23211c] active:scale-[0.98]">
-            <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-[#eef0e6] text-[#3d4a32]"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14M5 12h14" /></svg></span>
-            <span className="truncate text-[13px] font-semibold">Log food</span>
-          </button>
-        </div>
-      </div>
       {saveFailed && (
         <div className="mb-4 flex items-start gap-2 rounded-xl border border-[#e0b4b4] bg-[#f7dede] px-3 py-2.5 text-[12px] text-[#8a2e2e]">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mt-0.5 shrink-0"><path d="M12 9v4M12 17h.01" /><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /></svg>
@@ -1271,6 +1265,7 @@ export default function App() {
           onSave={(sleep) => { saveSleep(sleep); setSleepOpen(false) }} />
       )}
     </div>
+    <BottomNav active={focus === 'diet' ? 'food' : 'home'} {...navProps} />
     </>
   )
 }
@@ -3312,6 +3307,35 @@ function StartWorkoutCard({ trainCall, trainSession, trainedToday, onTrain }) {
       </span>
       <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#4c5b3d]"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6" /></svg></span>
     </button>
+  )
+}
+
+// Persistent bottom tab bar — the app's primary navigation so you never have to
+// hunt for the main sections. Fixed to the bottom, thumb-reachable, on every view.
+// Hidden automatically when a full-screen flow (workout, menu, recipes) covers it.
+function BottomNav({ active, onHome, onTrain, onFood, onProgress, onMore }) {
+  const tabs = [
+    { key: 'home', label: 'Home', onTap: onHome, icon: (<><path d="m3 10.5 9-7.5 9 7.5" /><path d="M5 9.5V21h14V9.5" /><path d="M9.5 21v-6h5v6" /></>) },
+    { key: 'train', label: 'Train', onTap: onTrain, icon: (<path d="M6.5 6.5h11M6.5 17.5h11M4 9v6M20 9v6M8 10v4M16 10v4" />) },
+    { key: 'food', label: 'Food', onTap: onFood, icon: (<><path d="M12 8c1.6-2.6 6-2.4 6 1.5 0 4.5-3.8 8.5-6 8.5s-6-4-6-8.5C6 5.6 10.4 5.4 12 8Z" /><path d="M12 8V4.5" /></>) },
+    { key: 'progress', label: 'Progress', onTap: onProgress, icon: (<><path d="M3 3v18h18" /><path d="m7 14 4-4 3 3 5-6" /></>) },
+    { key: 'more', label: 'More', onTap: onMore, icon: (<path d="M4 6h16M4 12h16M4 18h16" />) },
+  ]
+  return (
+    <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-[#e0d9c9] bg-[#f6f3ea]/95 backdrop-blur-sm" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+      <div className="mx-auto grid max-w-xl grid-cols-5">
+        {tabs.map((t) => {
+          const on = active === t.key
+          return (
+            <button key={t.key} onClick={t.onTap} aria-label={t.label} aria-current={on ? 'page' : undefined}
+              className={`flex flex-col items-center gap-[3px] py-2.5 transition-colors active:scale-95 ${on ? 'text-[#3d4a32]' : 'text-[#9a9482]'}`}>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={on ? 2.4 : 1.9} strokeLinecap="round" strokeLinejoin="round">{t.icon}</svg>
+              <span className={`text-[10px] tracking-wide ${on ? 'font-semibold' : 'font-medium'}`}>{t.label}</span>
+            </button>
+          )
+        })}
+      </div>
+    </nav>
   )
 }
 
