@@ -56,6 +56,7 @@ export const GROCERY_CATALOG = [
   { id: 'whole_wheat_wrap',  name: 'Whole-Wheat Wraps', aisle: 'Grains', perishability: 'stable' },
   { id: 'red_lentils',    name: 'Red Lentils',    aisle: 'Grains', perishability: 'stable', staple: true },
   { id: 'chickpeas',      name: 'Chickpeas',      aisle: 'Grains', perishability: 'stable', staple: true },
+  { id: 'black_beans',    name: 'Black Beans',    aisle: 'Grains', perishability: 'stable', staple: true },
   // Produce
   { id: 'broccoli',       name: 'Broccoli',       aisle: 'Produce', perishability: 'fresh' },
   { id: 'spinach',        name: 'Spinach',        aisle: 'Produce', perishability: 'fresh', staple: true },
@@ -75,11 +76,14 @@ export const GROCERY_CATALOG = [
   { id: 'blackberries',   name: 'Blackberries',   aisle: 'Produce', perishability: 'fresh' },
   { id: 'avocado',        name: 'Avocado',        aisle: 'Produce', perishability: 'fresh' },
   { id: 'honeycrisp_apple', name: 'Apples',       aisle: 'Produce', perishability: 'fresh' },
+  { id: 'kiwi',           name: 'Kiwi',           aisle: 'Produce', perishability: 'fresh' },
   // Pantry & condiments
   { id: 'whey_isolate',   name: 'Whey Isolate',   aisle: 'Pantry', perishability: 'stable', staple: true },
   { id: 'creatine',       name: 'Creatine',       aisle: 'Pantry', perishability: 'stable' },
   { id: 'peanut_butter',  name: 'Peanut Butter',  aisle: 'Pantry', perishability: 'stable', staple: true },
   { id: 'almonds',        name: 'Almonds',        aisle: 'Pantry', perishability: 'stable', staple: true },
+  { id: 'walnuts',        name: 'Walnuts',        aisle: 'Pantry', perishability: 'stable', staple: true },
+  { id: 'pumpkin_seeds',  name: 'Pumpkin Seeds',  aisle: 'Pantry', perishability: 'stable', staple: true },
   { id: 'chia_seeds',     name: 'Chia Seeds',     aisle: 'Pantry', perishability: 'stable', staple: true },
   { id: 'olive_oil',      name: 'Olive Oil',      aisle: 'Pantry', perishability: 'stable' },
   { id: 'honey',          name: 'Honey',          aisle: 'Pantry', perishability: 'stable' },

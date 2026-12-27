@@ -143,11 +143,33 @@ Backend has CORS + `Access-Control-Allow-Private-Network: true` for the Pages or
     (`ProgramCenter`) leads with a **prominent Start/Resume CTA** for the next rolling
     session. Tests: `test/progression.test.mjs` (26) + `test/workout.test.mjs` (22),
     both in `npm test`.
-  - **Meal library + plan**: `src/meals.js` — Meals A–G (estimated macros + ingredients;
-    Sweetgreen = customizable restaurant template), `WEEKLY_MEAL_PLAN_DEFAULT`,
-    `planDayTotals` (computed, only states "meets" from the math). `ProgramMealPlan`
-    card (log a meal → diary entry) + `MealPlanModal` (swap slots, editable
-    `profile.mealPlan`).
+  - **Recipe library + plan**: `src/meals.js` (pure) — a SELF-CONTAINED homemade
+    recipe library built around the owner's North Quincy Target haul: 9 recipes
+    (Berry Chia Oats, Greek Yogurt Crunch, Chicken & Broccoli Rice, Chicken & Black
+    Bean, Beef & Sweet Potato, Lean Beef & Black Bean Rice, Roasted Chicken & Sweet
+    Potatoes, Garlic Chicken & Spinach, Chicken & Egg Fried Rice) plus the kept
+    favorites D (Oikos snack), E (Chicken Wrap), G (Sweetgreen, office). The old
+    A/B/C/F were retired. Each recipe carries per-serving macros (kcal/P/C/F/fiber/
+    sugar) + structured `ingredients:[{name,qty,unit,note}]` + `steps` + `timeMin`/
+    `timeKind`. `scaleMeal(meal, servings, overrides)` scales macros AND ingredient
+    amounts (0.5–2×); `mealEntry` logs ONE aggregate diary entry (never ingredients
+    separately → no double-count); planned ≠ consumed (the weekly rotation never
+    counts until logged). Profile-backed: `customMeals` (custom + seeded overrides),
+    `hiddenMeals` (hidden seeded), `favoriteMeals`; `allMeals`/`allMealsMap` merge
+    them (idempotent seeding). CRUD helpers `normalizeRecipe`/`makeCustomId`/
+    `removeMealPatch` (pure; App applies via `updateProfile`). `recentRecipeIds`
+    feeds a "recently eaten" row. `src/MealLibrary.jsx` = the full-screen browse
+    surface (category tabs, search, favorites, recently-eaten, per-card serving
+    selector, recipe detail with scaled ingredients + method + full nutrition + slot
+    picker, create/edit/duplicate/delete). Reached from the "Recipes" tile and the
+    Today's-meals card "Browse recipes". `ProgramMealPlan` card (today's rotation →
+    log) + `MealPlanModal` (swap slots incl. custom recipes, editable
+    `profile.mealPlan`). `WEEKLY_MEAL_PLAN_DEFAULT` = the suggested week;
+    `MEAL_GROCERIES` + `weeklyGroceryPlan` drive the shopping list (groceries.js
+    gained black_beans/walnuts/pumpkin_seeds/kiwi). Tests: `test/meals.test.mjs` (53).
+    Known limit: per-ingredient macro recompute isn't supported (recipes store only
+    per-serving totals) — serving scaling drives nutrition; the editor handles
+    bespoke macro/ingredient edits.
   - **Command center**: `ProgramCenter` (App.jsx) — dated phase header + progress bar,
     editable macro targets vs logged + remaining, today's scheduled lift/cardio + core/
     mobility + steps + water + sleep (the consolidated "Today's Overview").
@@ -223,6 +245,8 @@ src/App.jsx          everything wired (data layer, App, FocusCard, GoalsSection,
 src/progression.js   double-progression engine (pure): recommendProgression (all sets + RIR), rirFeedback, prescriptionFor, incrementFor
 src/workout.js       set-level execution helpers (pure): completeSet/editSet/clearSet, exerciseComplete, nextIncompleteSet, resumeExerciseIndex, exerciseSummary, workoutSummary
 src/TrainFlow.jsx    guided full-screen lifting session (set-level logging, per-set RIR + feedback, rest timer, completion rollup)
+src/meals.js         recipe library + weekly plan (pure): recipes, scaleMeal, mealEntry, allMeals, favorites + custom CRUD helpers, planDayTotals, weeklyGroceryPlan
+src/MealLibrary.jsx  full-screen recipe browse/detail/editor: category tabs, search, favorites, serving scaling, one-click log, custom CRUD
 src/skincare.js      skincare planning engine (pure)
 src/SkincareFlow.jsx guided full-screen routine flow
 src/sleep.js         sleep inference + scoring (pure)
