@@ -1172,7 +1172,6 @@ export default function App() {
         </div>
       )}
 
-      {view === 'home' && <p className="mt-9 text-center text-[12px] text-[#a39c8d]">Consistency over intensity. One step at a time.</p>}
 
       {dayPlanOpen && <DayPlanModal state={state} today={today} onSave={(plan) => { saveDayPlan(plan); setDayPlanOpen(false) }} onClose={() => setDayPlanOpen(false)} />}
 
@@ -1324,19 +1323,13 @@ function DayAuditModal({ state, profile, onRun, onSetRules, onClose }) {
           <button onClick={onClose} aria-label="Close" className="text-[26px] leading-none text-[#a39c8d] active:scale-90">×</button>
         </div>
 
-        <p className="mt-4 text-[13px] leading-relaxed text-[#6f6a5d]">
-          Across your {scan.total} logged day{scan.total === 1 ? '' : 's'}, here's what the app can actually use.
-          A day counts as complete when it has the dimensions you normally track.
-        </p>
-
-        <div className="mt-4 flex gap-2">
+        <div className="mt-5 flex gap-2">
           {stat(scan.tally.complete, 'Complete', 'border-[#cdd6bd] bg-[#eef0e6] text-[#3d4a32]')}
           {stat(scan.tally.incomplete, 'Incomplete', 'border-[#e0c9a8] bg-[#f7ecd6] text-[#8a5a1e]')}
           {stat(scan.tally.empty, 'Empty', 'border-[#e0d9c9] bg-[#f4f1e8] text-[#8a8474]')}
         </div>
 
         <h3 className="mt-7 text-[11px] font-medium uppercase tracking-[0.18em] text-[#a39c8d]">What counts as a complete day</h3>
-        <p className="mt-1 text-[12px] leading-snug text-[#8a8474]">Learned from your history. Tap a row to force it in or out of the definition.</p>
         <div className="mt-2.5 flex flex-col gap-1.5">
           {DIMENSIONS.map((dim) => {
             const pct = Math.round((scan.coverage[dim.key] || 0) * 100)
@@ -1379,7 +1372,6 @@ function DayAuditModal({ state, profile, onRun, onSetRules, onClose }) {
           <button onClick={runMark} className="w-full rounded-full bg-[#3d4a32] px-5 py-3.5 text-[15px] font-semibold text-[#f4f1e8] active:scale-[0.98]">
             Mark all {scan.total} days
           </button>
-          <p className="px-1 text-[12px] leading-snug text-[#8a8474]">Tags each day complete / incomplete / empty so trends and the metabolism read can skip half-logged days. Nothing is deleted.</p>
 
           {scan.tally.empty > 0 && (
             confirmPrune ? (
@@ -2300,7 +2292,6 @@ function DietCard({ state, dateIso, day, onLog, onRemove, onAdd, onSaveCustom, o
           </div>
         )}
 
-        <p className="text-[11px] text-[#b3ac9c]">Tap ＋ to log one · tap a food to set a quantity.</p>
       </div>
 
       {/* quick-add — add by hand, or scan a packaged item's barcode */}
@@ -4668,8 +4659,6 @@ function ReviewView({ state, today, onApply }) {
           <p className="text-[14px] text-[#6b6857]">Your targets already match the plan — nothing to change. Keep executing.</p>
         </section>
       ) : null}
-
-      <p className="mt-8 text-center text-[12px] text-[#a39c8d]">Consistency over intensity. One step at a time.</p>
     </div>
   )
 }
