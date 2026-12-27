@@ -15,9 +15,6 @@ import { PROGRAM, DEFAULT_TARGETS, programPhase, programProgress, phaseProgress,
 import { WEEKLY_SCHEDULE_DEFAULT, WEEKDAY_LABEL, SESSION_OPTIONS, scheduleFor, templateFor } from './schedule'
 import { MEAL_LIBRARY, MEAL_LIST, SLOTS, SLOT_LABEL, mealById, planFor, mealPlanForDate, planDayTotals, mealEntry, WEEKLY_MEAL_PLAN_DEFAULT, weeklyGroceryPlan, allMeals, toggleFavorite, normalizeRecipe, makeCustomId, removeMealPatch } from './meals'
 import MealLibrary from './MealLibrary'
-
-// Default dashboard pins (top quick-access row) until the owner customizes them.
-const DEFAULT_PINS = ['diet', 'weight', 'recipes', 'groceries']
 import { DEFAULT_SUPPS, LOOSE_SKIN_NOTE, SUPPLEMENTS, suppsDue, suppGroupsForDay } from './supps'
 import { weeklyCheckin, deficitCoach } from './adapt'
 import { buildReview } from './review'
@@ -151,7 +148,7 @@ export default function App() {
   const [diaryOpen, setDiaryOpen] = useState(false) // success-heatmap diary (declared before overlayOpen uses it)
   const [recipesOpen, setRecipesOpen] = useState(false) // guided recipe flow (declared before overlayOpen uses it)
   const [mealLibOpen, setMealLibOpen] = useState(false) // recipe library (browse / log / custom CRUD)
-  const [pinEdit, setPinEdit] = useState(false) // dashboard pin-edit mode (tap tiles to pin/unpin)
+  const [menuOpen, setMenuOpen] = useState(false) // "More" menu — everything off the minimal landing
   const [groceriesOpen, setGroceriesOpen] = useState(false) // pantry stock + shopping list (declared before overlayOpen uses it)
   const [journeyView, setJourneyView] = useState(null) // 'skin'|'lean'|'sleep' — full journey detail page
   const [shareOpen, setShareOpen] = useState(false) // Instagram-ready daily summary card
@@ -183,7 +180,7 @@ export default function App() {
   // NB: dayPlanOpen is intentionally NOT here — DayPlanModal manages its own body
   // scroll lock (like the food/reflect/stats modals). Adding it too double-locks
   // and leaves the page frozen after close.
-  const overlayOpen = !!flow || !!hairFlow || training || manageProducts || manageSupps || targetsOpen || scheduleOpen || mealPlanOpen || importOpen || prepOpen || checkinOpen || liftsOpen || diaryOpen || !!recipesOpen || mealLibOpen || groceriesOpen || !!journeyView || sleepOpen || booting
+  const overlayOpen = !!flow || !!hairFlow || training || manageProducts || manageSupps || targetsOpen || scheduleOpen || mealPlanOpen || importOpen || prepOpen || checkinOpen || liftsOpen || diaryOpen || !!recipesOpen || mealLibOpen || menuOpen || groceriesOpen || !!journeyView || sleepOpen || booting
   useEffect(() => {
     if (!overlayOpen) return
     const { overflow, position, width } = document.body.style
@@ -639,30 +636,6 @@ export default function App() {
   function deleteRecipe(id) {
     updateProfile(removeMealPatch(profile, id))
   }
-  // Dashboard pins — which "More" tiles surface in the top quick-access row.
-  function togglePin(key) {
-    const cur = profile.pinned ?? DEFAULT_PINS
-    const next = cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key]
-    updateProfile({ pinned: next })
-  }
-  // Compact label + action for each pinnable key, for the top quick-access strip.
-  const PIN_ACTIONS = {
-    diet: { label: 'Log food', onTap: () => setOverride('diet') },
-    weight: { label: 'Weigh in', onTap: () => setOverride('weight') },
-    recipes: { label: 'Recipes', onTap: () => setMealLibOpen(true) },
-    groceries: { label: 'Groceries', onTap: () => setGroceriesOpen(true) },
-    skin: { label: 'Skincare', onTap: () => setFlow(skinSlot) },
-    hair: { label: 'Haircare', onTap: () => setHairFlow(hairSlot) },
-    bodyfat: { label: 'Body fat', onTap: () => setBfOpen(true) },
-    metabolism: { label: 'Metabolism', onTap: () => setMetabOpen(true) },
-    lifts: { label: 'Lifts', onTap: () => setLiftsOpen(true) },
-    diary: { label: 'Diary', onTap: () => setDiaryOpen(true) },
-    import: { label: 'Import', onTap: () => setImportOpen(true) },
-    dayplan: { label: 'Plan day', onTap: () => setDayPlanOpen(true) },
-    supps: { label: 'Supplements', onTap: () => setManageSupps(true) },
-    review: { label: "Coach's review", onTap: () => setView('review') },
-    rewards: { label: 'Rewards', onTap: () => setView('rewards') },
-  }
   // Apply a validated ChatGPT import payload to the relevant day. Snapshots the
   // target day (+ its weigh-in) first so the import can be undone. Transactional:
   // one setState, all ops applied or none.
@@ -1017,15 +990,12 @@ export default function App() {
     <div className="mx-auto max-w-xl px-5 pb-16 pt-7 fade-in">
       <div className="mb-3 flex items-baseline justify-between">
         <span className="font-display text-lg font-semibold tracking-tight text-[#20201d]">localfit</span>
-        <div className="flex items-center gap-2">
-          <button onClick={() => setShareOpen(true)} aria-label="Share today" className="grid h-7 w-7 place-items-center rounded-full text-[#7d8a5f] active:opacity-70">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" /><path d="M16 6l-4-4-4 4M12 2v13" /></svg>
-          </button>
-          <button onClick={() => setDiaryOpen(true)} aria-label="Diary" className="grid h-7 w-7 place-items-center rounded-full text-[#7d8a5f] active:opacity-70">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
-          </button>
-          <BackupButton pending={pending} lastBackup={lastBackup} onOpen={() => setBackupOpen(true)} />
+        <div className="flex items-center gap-3">
           <span className="text-[11px] uppercase tracking-[0.18em] text-[#a39c8d]">{prettyToday(today)}</span>
+          <button onClick={() => setMenuOpen(true)} aria-label="Open menu" className="flex items-center gap-1.5 rounded-full border border-[#ddd5c5] bg-[#fbf9f3] px-3 py-1.5 text-[12px] font-medium text-[#3d4a32] active:scale-95">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="3" y1="6" x2="21" y2="6" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="18" x2="21" y2="18" /></svg>
+            More
+          </button>
         </div>
       </div>
       {saveFailed && (
@@ -1061,40 +1031,43 @@ export default function App() {
         )}
       </section>
 
-      {/* Pinned quick-access strip — your go-to features, one tap from the top.
-          Manage which appear via "Edit pins" in the More hub below. */}
-      {(() => {
-        const pins = (profile.pinned ?? DEFAULT_PINS).map((k) => [k, PIN_ACTIONS[k]]).filter(([, a]) => a)
-        if (!pins.length) return null
-        return (
-          <div className="-mx-1 mt-3 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {pins.map(([k, a]) => (
-              <button key={k} onClick={a.onTap}
-                className="shrink-0 rounded-full border border-[#e0d9c9] bg-[#fbf9f3] px-3.5 py-2 text-[13px] font-medium text-[#3a362c] active:scale-95 hover:bg-[#f4f1e8]">
-                {a.label}
-              </button>
-            ))}
-          </div>
-        )
-      })()}
-
-      {/* Phase command center — the primary Phase 2 surface: what to hit today and
-          how the phase is tracking. Before Phase 2 it's the "start today" prompt. */}
-      {/* Program command center — the primary surface: dated phase, editable macro
-          targets, scheduled workout, and phase progress. */}
-      <ProgramCenter state={state} profile={profile} today={today}
-        trainSession={trainSession} trainCall={trainCall} trainedToday={trainedToday}
-        onTrain={() => setTraining(true)} onArea={doArea} onEditTargets={() => setTargetsOpen(true)}
-        onEditSchedule={() => setScheduleOpen(true)} onCardio={() => setCardioOpen(true)} onMobility={() => setYogaOpen(true)} />
+      {/* The two things you open the app to do: start today's workout, log food.
+          Everything else lives behind the "More" menu to keep the landing calm. */}
+      <div className="mt-4 space-y-2.5">
+        <StartWorkoutCard trainCall={trainCall} trainSession={trainSession} trainedToday={trainedToday} onTrain={() => setTraining(true)} />
+        <button onClick={() => setOverride('diet')}
+          className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[#dcd5c4] bg-[#fbf9f3] px-4 py-3.5 text-left active:scale-[0.99]">
+          <span className="min-w-0">
+            <span className="block text-[11px] uppercase tracking-[0.18em] text-[#9aa581]">Nutrition</span>
+            <span className="block font-display text-[18px] font-semibold leading-tight text-[#23211c]">Log food</span>
+            <span className="mt-0.5 block text-[12px] text-[#8a8474]">{dayTotals(day).kcal}/{macroTargets(state).kcal} cal · {proteinNow}g protein today</span>
+          </span>
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#eef0e6] text-[#3d4a32]"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14M5 12h14" /></svg></span>
+        </button>
+      </div>
 
       {profile.program
         ? <ProgramMealPlan state={state} profile={profile} today={today} onLogMeal={logPlannedMeal} onEdit={() => setMealPlanOpen(true)} onOpenFood={() => setOverride('diet')} onBrowse={() => setMealLibOpen(true)} onViewRecipe={() => setMealLibOpen(true)} />
         : (currentPhaseId(profile) >= 2 && <MealPlanCard state={state} today={today} onOpenFood={() => setOverride('diet')} />)}
 
-      {/* Everything else lives in one "More" hub so the landing stays to four
-          components (coach · command center · meals · more). Each tile routes to an
-          existing flow/view; status tiles show skin/hair/diet at a glance. */}
-      {(() => {
+      {/* "More" menu — the command center, every secondary feature, and the
+          header actions, all off the minimal landing. Opened from the header. */}
+      {menuOpen && createPortal(
+        <div className="fixed inset-0 z-[70] overflow-y-auto overscroll-none bg-[#f1ede4] fade-in">
+          <div className="mx-auto w-full max-w-xl px-5 pb-16">
+            <div className="sticky top-0 z-10 -mx-5 flex items-center justify-between border-b border-[#e6dfd0] bg-[#f1ede4] px-5 py-4">
+              <h2 className="font-display text-[22px] font-semibold text-[#23211c]">More</h2>
+              <button onClick={() => setMenuOpen(false)} aria-label="Close" className="text-[26px] leading-none text-[#a39c8d] active:scale-90">×</button>
+            </div>
+
+            <div className="mt-4">
+              <ProgramCenter state={state} profile={profile} today={today}
+                trainSession={trainSession} trainCall={trainCall} trainedToday={trainedToday}
+                onTrain={() => { setMenuOpen(false); setTraining(true) }} onArea={(t) => { setMenuOpen(false); doArea(t) }} onEditTargets={() => setTargetsOpen(true)}
+                onEditSchedule={() => setScheduleOpen(true)} onCardio={() => setCardioOpen(true)} onMobility={() => setYogaOpen(true)} />
+            </div>
+
+            {(() => {
         const checkin = weeklyCheckin(state, today)
         const dietDoneToday = !!day.dietClosed
         const statusTiles = [
@@ -1120,41 +1093,33 @@ export default function App() {
           { key: 'recipes', label: 'Recipes', sub: 'Library', onTap: () => setMealLibOpen(true) },
           { key: 'groceries', label: 'Groceries', sub: lowCount(state) ? `${lowCount(state)} to restock` : 'Pantry', onTap: () => setGroceriesOpen(true) },
           { key: 'rewards', label: 'Rewards', sub: 'Streaks', onTap: () => setView('rewards') },
+          { key: 'share', label: 'Share', sub: "Today's card", onTap: () => setShareOpen(true) },
+          { key: 'backup', label: 'Backup', sub: 'Export data', onTap: () => setBackupOpen(true) },
+          { key: 'schedule', label: 'Schedule', sub: 'Weekly split', onTap: () => setScheduleOpen(true) },
         ]
-        // Pinnable registry (status 'Diet' + every tool tile) keyed for the pin row
-        // and the grouped sections below.
         const byKey = {}
         for (const t of [...statusTiles, ...alertTiles, ...toolTiles]) if (t.key) byKey[t.key] = t
-        const pins = profile.pinned ?? DEFAULT_PINS
-        // Grouped sections (Today is contextual; the rest are stable tools).
         const groups = [
           { title: 'Today', tiles: [...statusTiles, ...alertTiles] },
           { title: 'Food', keys: ['recipes', 'groceries', 'import'] },
           { title: 'Body', keys: ['weight', 'bodyfat', 'metabolism', 'lifts'] },
           { title: 'Plan & tools', keys: ['review', 'dayplan', 'diary', 'supps', 'rewards'] },
+          { title: 'Data', keys: ['share', 'backup', 'schedule'] },
         ]
-        const Tile = ({ t }) => {
-          const pinned = t.key && pins.includes(t.key)
-          const canPin = pinEdit && t.key
-          return (
-            <button onClick={canPin ? () => togglePin(t.key) : (t.onTap || undefined)} disabled={!canPin && t.locked && !t.onTap}
-              className={`relative flex flex-col items-start gap-0.5 rounded-2xl border px-3 py-2.5 text-left transition active:scale-[0.98] ${t.attn === 'attention' ? 'border-[#e0c9a8] bg-[#f7ecd6]' : 'border-[#e6dfd0] bg-[#fbf9f3]'} ${t.locked && !canPin ? 'opacity-60' : 'hover:bg-[#f4f1e8]'} ${canPin ? 'ring-1 ring-inset ring-[#d8d1c2]' : ''}`}>
-              {canPin && <span className={`absolute right-2 top-2 text-[13px] leading-none ${pinned ? 'text-[#3d4a32]' : 'text-[#c4bca8]'}`}>{pinned ? '★' : '☆'}</span>}
-              <span className="flex w-full items-center gap-1.5">
-                {typeof t.done === 'boolean' && <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${t.done ? 'bg-[#3d4a32]' : t.attn === 'attention' ? 'bg-[#c58a2a]' : 'bg-[#cfc7b5]'}`} />}
-                <span className="truncate text-[13px] font-semibold text-[#23211c]">{t.label}</span>
-              </span>
-              <span className="truncate text-[11px] text-[#8a8474]">{t.sub}</span>
-            </button>
-          )
-        }
+        // Tapping any tile closes the menu first, then runs its action (so an
+        // inline food/weight card lands on the now-visible landing).
+        const Tile = ({ t }) => (
+          <button onClick={() => { if (t.locked && !t.onTap) return; setMenuOpen(false); t.onTap && t.onTap() }} disabled={t.locked && !t.onTap}
+            className={`flex flex-col items-start gap-0.5 rounded-2xl border px-3 py-2.5 text-left transition active:scale-[0.98] ${t.attn === 'attention' ? 'border-[#e0c9a8] bg-[#f7ecd6]' : 'border-[#e6dfd0] bg-[#fbf9f3]'} ${t.locked ? 'opacity-60' : 'hover:bg-[#f4f1e8]'}`}>
+            <span className="flex w-full items-center gap-1.5">
+              {typeof t.done === 'boolean' && <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${t.done ? 'bg-[#3d4a32]' : t.attn === 'attention' ? 'bg-[#c58a2a]' : 'bg-[#cfc7b5]'}`} />}
+              <span className="truncate text-[13px] font-semibold text-[#23211c]">{t.label}</span>
+            </span>
+            <span className="truncate text-[11px] text-[#8a8474]">{t.sub}</span>
+          </button>
+        )
         return (
           <section className="mt-6">
-            <div className="mb-2 flex items-center justify-between">
-              <p className="text-[11px] uppercase tracking-[0.18em] text-[#a39c8d]">More</p>
-              <button onClick={() => setPinEdit((v) => !v)} className="text-[11px] font-medium text-[#3d4a32] active:opacity-70">{pinEdit ? 'Done' : 'Edit pins'}</button>
-            </div>
-            {pinEdit && <p className="mb-2 text-[11px] leading-snug text-[#8a8474]">Tap a tile's star to pin it to the quick-access strip at the top.</p>}
             <div className="flex flex-col gap-4">
               {groups.map((g) => {
                 const tiles = g.tiles || g.keys.map((k) => byKey[k]).filter(Boolean)
@@ -1170,6 +1135,10 @@ export default function App() {
           </section>
         )
       })()}
+          </div>
+        </div>,
+        document.body
+      )}
 
       {/* The detail card only when you tap an area — otherwise the home stays short */}
       {focus && (
@@ -3289,6 +3258,57 @@ function ScheduleModal({ profile, onClose, onSave }) {
 // Program command center — the primary surface for the 6-month program. Shows the
 // current dated phase + program progress, the editable daily macro targets vs what's
 // been logged, the scheduled workout, and the phase's body-comp / training progress.
+// Landing primary action — start/resume today's rolling-PPL session (or a rest
+// note). Mirrors the command center's CTA so the minimal landing needs nothing else.
+function StartWorkoutCard({ trainCall, trainSession, trainedToday, onTrain }) {
+  const resting = trainCall?.rest || trainSession?.dayType === 'rest'
+  if (resting) {
+    return (
+      <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#dcd5c4] bg-[#fbf9f3] px-4 py-3.5">
+        <span className="min-w-0">
+          <span className="block text-[11px] uppercase tracking-[0.18em] text-[#9aa581]">Training</span>
+          <span className="block font-display text-[18px] font-semibold leading-tight text-[#23211c]">Rest day</span>
+          <span className="mt-0.5 block text-[12px] text-[#8a8474]">Recovery is part of the plan.</span>
+        </span>
+        <button onClick={onTrain} className="shrink-0 rounded-full border border-[#d8d1c2] bg-white px-3.5 py-1.5 text-[12px] font-semibold text-[#3d4a32] active:scale-95">Train anyway</button>
+      </div>
+    )
+  }
+  if (trainCall?.active) {
+    return (
+      <button onClick={onTrain} className="flex w-full items-center justify-between gap-3 rounded-2xl bg-[#3d4a32] px-4 py-3.5 text-left text-[#f4f1e8] active:scale-[0.99]">
+        <span className="min-w-0">
+          <span className="block text-[11px] uppercase tracking-[0.18em] text-[#c7cdb4]">In progress</span>
+          <span className="block font-display text-[18px] font-semibold leading-tight">Resume workout</span>
+          <span className="mt-0.5 block text-[12px] text-[#c7cdb4]">{trainCall.label} · pick up where you left off</span>
+        </span>
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#4c5b3d] pulse-attention"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6" /></svg></span>
+      </button>
+    )
+  }
+  if (trainedToday) {
+    return (
+      <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#cdd6bd] bg-[#eef0e6] px-4 py-3.5">
+        <span className="min-w-0">
+          <span className="block text-[11px] uppercase tracking-[0.18em] text-[#6b7355]">Logged today</span>
+          <span className="block font-display text-[18px] font-semibold leading-tight text-[#23291f]">{trainCall.label} complete</span>
+        </span>
+        <button onClick={onTrain} className="shrink-0 rounded-full border border-[#b9c3a3] bg-white px-3.5 py-1.5 text-[12px] font-semibold text-[#3d4a32] active:scale-95">Train again</button>
+      </div>
+    )
+  }
+  return (
+    <button onClick={onTrain} className="flex w-full items-center justify-between gap-3 rounded-2xl bg-[#3d4a32] px-4 py-3.5 text-left text-[#f4f1e8] active:scale-[0.99]">
+      <span className="min-w-0">
+        <span className="block text-[11px] uppercase tracking-[0.18em] text-[#c7cdb4]">Next in your rotation</span>
+        <span className="block font-display text-[18px] font-semibold leading-tight">Start {trainCall?.label} workout</span>
+        <span className="mt-0.5 block text-[12px] text-[#c7cdb4]">{trainSession?.exercises?.length || ''} moves · ~{trainCall?.estMin || (trainSession ? estimateSessionMinutes(trainSession) : '')} min</span>
+      </span>
+      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#4c5b3d]"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6" /></svg></span>
+    </button>
+  )
+}
+
 function ProgramCenter({ state, profile, today, trainSession, trainCall, trainedToday, onTrain, onArea, onEditTargets, onEditSchedule, onCardio, onMobility }) {
   const day = state.days?.[today] || {}
   const pph = programPhase(profile, today)
