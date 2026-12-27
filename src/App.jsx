@@ -1141,7 +1141,8 @@ export default function App() {
       )}
       {metabOpen && (
         <MetabolismModal state={state} today={today} onClose={() => setMetabOpen(false)}
-          onCalibrate={(patch) => { updateProfile(patch); setMetabOpen(false) }} />
+          onCalibrate={(patch) => { updateProfile(patch); setMetabOpen(false) }}
+          onSetTarget={(kcal) => updateProfile({ targets: { ...(profile.targets || {}), kcal } })} />
       )}
       {mealPlanOpen && (
         <MealPlanModal profile={profile} today={today} onClose={() => setMealPlanOpen(false)}
@@ -2788,12 +2789,17 @@ function TargetsModal({ profile, onClose, onSave }) {
 // metabolism.js). Honest about uncertainty and under-reporting; "Use this"
 // writes profile.activity so the whole calorie engine inherits the personal
 // number, surviving the current sparse-logging period.
-function MetabolismModal({ state, today, onClose, onCalibrate }) {
+function MetabolismModal({ state, today, onClose, onCalibrate, onSetTarget }) {
   const m = measuredMetabolism(state)
   const prof = state.profile || {}
+  const [cutRate, setCutRate] = useState(500)
+  const [applied, setApplied] = useState(false)
+  const round10 = (x) => Math.round(x / 10) * 10
+  const curTarget = macroTargets(state).kcal
   const fd = (iso) => { const [y, mo, d] = iso.split('-').map(Number); return `${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][mo - 1]} ${d}` }
   const confTone = { high: 'bg-[#3d4a32] text-[#f4f1e8]', medium: 'bg-[#e7d3b2] text-[#8a5a1e]', low: 'bg-[#e0d9c9] text-[#6f6a5d]' }
   const lossTxt = !m.ok ? '' : m.lossPerWeek < 0 ? `lost ${Math.abs(m.lossPerWeek)} kg/wk` : m.lossPerWeek > 0 ? `gained ${m.lossPerWeek} kg/wk` : 'held steady'
+  const cutTarget = m.ok ? round10(m.maintenance - cutRate) : null
 
   return createPortal(
     <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/40 p-3 sm:items-center fade-in" onClick={onClose}>
@@ -2838,11 +2844,35 @@ function MetabolismModal({ state, today, onClose, onCalibrate }) {
               <Row2 k="Window" v={`${fd(m.window.start)}–${fd(m.window.end)}`} sub={`${m.window.weighIns} weigh-ins · ${m.window.calDays} logged days · fit ${m.window.r2}`} />
               <Row2 k="Over that run" v={`${m.avgCal.toLocaleString()} kcal/day`} sub={`and you ${lossTxt} at ~${m.kg} kg`} />
               {m.bmr != null && <Row2 k="Resting burn (BMR)" v={`~${m.bmr.toLocaleString()} kcal`} sub={m.impliedActivity != null ? `your real output is ×${m.impliedActivity} that — activity + digestion` : 'formula estimate'} />}
-              <Row2 k="To keep cutting" v={`~${(m.maintenance - 500).toLocaleString()} kcal/day`} sub="a 500-kcal deficit ≈ 0.45 kg/week" />
+            </div>
+
+            {/* Set the daily calorie target FROM the measurement — this is what the
+                food screen shows. A manual target otherwise overrides maintenance,
+                so this is the explicit bridge the user applies. */}
+            <div className="mt-3 rounded-2xl border border-[#d6dfc5] bg-[#eef0e6] px-3.5 py-3">
+              <div className="flex items-center justify-between">
+                <p className="text-[13px] font-medium text-[#23211c]">Daily calorie target</p>
+                <span className="font-display text-[18px] font-semibold tabular-nums text-[#23211c]">{cutTarget.toLocaleString()}</span>
+              </div>
+              <div className="mt-2 flex gap-1.5">
+                {[[250, '0.25'], [500, '0.45'], [750, '0.7']].map(([d, wk]) => (
+                  <button key={d} onClick={() => { setCutRate(d); setApplied(false) }}
+                    className={`flex-1 rounded-full px-2 py-1.5 text-[11.5px] font-semibold transition active:scale-95 ${cutRate === d ? 'bg-[#3d4a32] text-[#f4f1e8]' : 'border border-[#cdd6b8] text-[#4a553a]'}`}>
+                    −{d} · {wk}/wk
+                  </button>
+                ))}
+              </div>
+              <p className="mt-2 text-[11px] text-[#8a8474]">
+                Now set to {curTarget.toLocaleString()} kcal{curTarget >= m.maintenance ? ' — at or above maintenance, so not a deficit' : ` (~${Math.round((m.maintenance - curTarget) * 7 / 7700 * 100) / 100} kg/wk)`}.
+              </p>
+              <button onClick={() => { onSetTarget(cutTarget); setApplied(true) }}
+                className="mt-2.5 w-full rounded-full bg-[#3d4a32] py-2 text-[13px] font-semibold text-[#f4f1e8] active:scale-95">
+                {applied && curTarget === cutTarget ? 'Daily target set' : `Set my daily target to ${cutTarget.toLocaleString()}`}
+              </button>
             </div>
 
             <p className="mt-4 text-[11px] leading-snug text-[#9a9482]">
-              “Use this” sets your personal activity factor so calorie targets track your weight as you lean out. It never overwrites a manual target you’ve set.
+              Two different things: <span className="font-medium text-[#6f6a5d]">“Use this as my maintenance”</span> stores your activity factor (used to auto-scale as your weight changes). <span className="font-medium text-[#6f6a5d]">“Set my daily target”</span> above is what changes the calorie limit on your food screen.
               {prof.measuredAt ? ` Last calibrated ${fd(prof.measuredAt)}.` : ''}
             </p>
             <div className="mt-3 flex items-center gap-2">
