@@ -1724,7 +1724,6 @@ function FocusCard({ focus, day, profile, hour, weightLog, state, dateIso, onSte
 
       {focus === 'movement' && (
         <div className="space-y-3">
-          <MoveMakeupCard acc={movementAccount(state, dateIso)} />
           {/* Lift skipped today → hide the session + strategy entirely and show
               only the skipped state (with undo) below. Either/or, never both. */}
           {!(day.workout?.skip && !train?.rest) && (
@@ -4404,17 +4403,10 @@ function ReviewView({ state, today, onApply }) {
     ? 'border-[#e7d4b6] bg-[#f7ecd6]' : p.verdict === 'no-data' || p.verdict === 'building'
     ? 'border-[#e6dfd0] bg-[#fbf9f3]' : 'border-[#cdd4bb] bg-[#eef0e6]'
   const staleLabel = { stale: 'Reading is stale', aging: 'Reading is aging' }[p.measurementConfidence]
-  const Item = ({ children, good }) => (
-    <li className="flex items-start gap-2.5 py-1.5">
-      <span className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${good ? 'bg-[#3d4a32]' : 'bg-[#c08a4a]'}`} />
-      <span className="text-[14px] leading-snug text-[#33322c]">{children}</span>
-    </li>
-  )
-
   return (
     <div>
       <div className="flex items-center justify-between gap-3">
-        <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-[#9a9482]">Coach's review</p>
+        <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-[#9a9482]">Progress</p>
         <span className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-semibold uppercase tracking-wider ${tone.chip}`}>{tone.word}</span>
       </div>
 
@@ -4428,21 +4420,6 @@ function ReviewView({ state, today, onApply }) {
           <p className="mt-4 text-[12px] uppercase tracking-[0.16em] text-[#9aa581]">{R.daysTracked} days in{R.overall != null ? ` · overall ${R.overall}/10` : ''}</p>
         )}
       </section>
-
-      {/* Hand your numbers to an outside AI coach for a second opinion */}
-      <button onClick={() => setExportOpen(true)}
-        className="mt-3 flex w-full items-center justify-between gap-3 rounded-2xl border border-[#cdd4bb] bg-[#eef0e6] px-5 py-4 text-left transition active:scale-[0.99] hover:bg-[#e8ecdd]">
-        <span className="flex items-center gap-3">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#3d4a32]">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#f4f1e8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l1.9 4.6L18.5 9l-4.6 1.9L12 15.5l-1.9-4.6L5.5 9l4.6-1.4z" /><path d="M18 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z" /></svg>
-          </span>
-          <span className="min-w-0">
-            <span className="block font-display text-[16px] font-semibold text-[#23291f]">Ask an AI to judge you</span>
-            <span className="block text-[12px] text-[#6b7355]">Copy a focused prompt — diet, training, fat loss, recovery, or your whole day.</span>
-          </span>
-        </span>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#7d8a5f" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="m9 18 6-6-6-6" /></svg>
-      </button>
 
       {/* Body fat — the primary goal, led first */}
       <section className="mt-4 rounded-3xl border border-[#e6dfd0] bg-[#fbf9f3] p-5">
@@ -4479,8 +4456,7 @@ function ReviewView({ state, today, onApply }) {
             </div>
             {bf.waistToHeight != null && (
               <p className="mt-3 border-t border-[#ece5d7] pt-3 text-[13px] text-[#8a8474]">
-                Waist-to-height <span className="font-medium text-[#33322c]">{bf.waistToHeight}</span> · {bf.waistToHeight <= 0.5 ? 'in the healthy zone' : `working toward below 0.50`}
-                <span className="block text-[12px] text-[#a39c8d]">A steadier long-term health read than body-fat %, and it holds when the % is noisy.</span>
+                Waist-to-height <span className="font-medium text-[#33322c]">{bf.waistToHeight}</span> · {bf.waistToHeight <= 0.5 ? 'healthy zone' : 'working toward 0.50'}
               </p>
             )}
           </>
@@ -4496,8 +4472,7 @@ function ReviewView({ state, today, onApply }) {
             <h2 className="font-display text-[18px] font-semibold text-[#23211c]">Trajectory</h2>
             <span className="text-[11px] uppercase tracking-[0.18em] text-[#9a9482]">actual vs plan</span>
           </div>
-          <p className="mt-1 mb-3 text-[13px] text-[#8a8474]">Your trend against the pace you need for the goal and what your deficit predicts.</p>
-          <WeightTimeline state={state} today={today} variant="full" />
+          <div className="mt-3"><WeightTimeline state={state} today={today} variant="full" /></div>
         </section>
       )}
 
@@ -4508,14 +4483,7 @@ function ReviewView({ state, today, onApply }) {
             <h2 className="font-display text-[18px] font-semibold text-[#23211c]">Where you're headed</h2>
             <span className="text-[11px] uppercase tracking-[0.18em] text-[#9a9482]">at this trend</span>
           </div>
-          {R.milestones.canProject ? (
-            <p className="mt-1 mb-3 text-[13px] text-[#8a8474]">
-              A range from {R.milestones.wNow} kg{R.milestones.bfNow != null ? ` · ${R.milestones.bfNow}%` : ''} today: the low end holds your ~{R.milestones.perWeek?.toFixed(2)} kg/wk, the high end assumes it slows as you lean out.
-            </p>
-          ) : (
-            <p className="mt-1 mb-3 text-[13px] text-[#8a8474]">Your trend is flat right now — these hold near today's {R.milestones.wNow} kg until the scale moves. Log a few more weigh-ins to project forward.</p>
-          )}
-          <ul className="divide-y divide-[#ece5d7]">
+          <ul className="mt-2 divide-y divide-[#ece5d7]">
             {R.milestones.rows.map((m) => (
               <li key={m.dateIso} className="flex items-center justify-between gap-3 py-3">
                 <div className="min-w-0">
@@ -4533,10 +4501,6 @@ function ReviewView({ state, today, onApply }) {
               </li>
             ))}
           </ul>
-          <p className="mt-3 flex items-start gap-2 rounded-xl bg-[#f3efe6] px-3 py-2 text-[12px] leading-snug text-[#7a7568]">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#a39877" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mt-0.5 shrink-0"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></svg>
-            <span>The band widens further out because loss slows as you lean — and recent drops still carry some water. Near dates are tight; the far ones are a spread, not a promise.</span>
-          </p>
         </section>
       )}
 
@@ -4557,13 +4521,12 @@ function ReviewView({ state, today, onApply }) {
           </div>
         )}
         <p className="mt-2 text-[15px] font-medium text-[#23211c]">{p.headline}</p>
-        <p className="mt-1 text-[13px] leading-relaxed text-[#6b6857]">{p.detail}</p>
         {p.projection && (
-          <p className="mt-3 rounded-xl bg-[#ffffff88] px-3 py-2 text-[13px] text-[#33322c]">
-            At this rate you reach {bf.target}% around <span className="font-semibold">{p.projection.hitLabel}</span>
+          <p className="mt-2 rounded-xl bg-[#ffffff88] px-3 py-2 text-[13px] text-[#33322c]">
+            Reach {bf.target}% around <span className="font-semibold">{p.projection.hitLabel}</span>
             {p.projection.vsWeeks >= 0
-              ? ` — about ${p.projection.vsWeeks} week${p.projection.vsWeeks === 1 ? '' : 's'} ahead of your deadline.`
-              : ` — about ${Math.abs(p.projection.vsWeeks)} week${Math.abs(p.projection.vsWeeks) === 1 ? '' : 's'} past your deadline.`}
+              ? ` — ${p.projection.vsWeeks} wk ahead of deadline.`
+              : ` — ${Math.abs(p.projection.vsWeeks)} wk past deadline.`}
           </p>
         )}
         <p className="mt-3 flex items-start gap-2 text-[14px] leading-snug text-[#23291f]">
@@ -4587,38 +4550,6 @@ function ReviewView({ state, today, onApply }) {
         </section>
       )}
 
-      {/* Training rotation + muscle-set audit */}
-      {R.training?.rotation?.total > 0 && <TrainingReview training={R.training} />}
-
-      {/* Wins */}
-      {R.wins.length > 0 && (
-        <section className="mt-4 rounded-3xl border border-[#e6dfd0] bg-[#fbf9f3] p-5">
-          <h2 className="font-display text-[18px] font-semibold text-[#23211c]">What you've earned</h2>
-          <ul className="mt-1">{R.wins.map((t, i) => <Item key={i} good>{t}</Item>)}</ul>
-        </section>
-      )}
-
-      {/* Gaps */}
-      {R.gaps.length > 0 && (
-        <section className="mt-4 rounded-3xl border border-[#e6dfd0] bg-[#fbf9f3] p-5">
-          <h2 className="font-display text-[18px] font-semibold text-[#23211c]">Where you're slipping</h2>
-          <ul className="mt-1">{R.gaps.map((t, i) => <Item key={i}>{t}</Item>)}</ul>
-        </section>
-      )}
-
-      {/* How to pace from here */}
-      <section className="mt-4 rounded-3xl border border-[#cdd4bb] bg-[#eef0e6] p-5">
-        <h2 className="font-display text-[18px] font-semibold text-[#23291f]">How to pace yourself</h2>
-        <ol className="mt-2 flex flex-col gap-2.5">
-          {R.pacePlan.map((t, i) => (
-            <li key={i} className="flex items-start gap-3">
-              <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#3d4a32] text-[12px] font-semibold text-[#f4f1e8]">{i + 1}</span>
-              <span className="text-[14px] leading-snug text-[#23291f]">{t}</span>
-            </li>
-          ))}
-        </ol>
-      </section>
-
       {/* Apply the plan — turn the verdict into concrete, reversible targets */}
       {applied ? (
         <section className="mt-4 rounded-3xl border border-[#cdd4bb] bg-[#eef0e6] p-5 text-center fade-in">
@@ -4626,12 +4557,11 @@ function ReviewView({ state, today, onApply }) {
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#f4f1e8" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
           </span>
           <p className="font-display text-[17px] font-semibold text-[#23291f]">Plan applied</p>
-          <p className="mt-1 text-[13px] text-[#6b7355]">Your targets are updated across the app. Change any of them anytime from your profile.</p>
+          <p className="mt-1 text-[13px] text-[#6b7355]">Targets updated across the app.</p>
         </section>
       ) : R.suggestions.length > 0 ? (
         <section className="mt-4 rounded-3xl border border-[#cdd4bb] bg-[#eef0e6] p-5">
           <h2 className="font-display text-[18px] font-semibold text-[#23291f]">Apply the coach's plan</h2>
-          <p className="mt-1 text-[13px] text-[#6b7355]">One tap sets these targets. All reversible.</p>
           <ul className="mt-3 flex flex-col divide-y divide-[#dbe0cd]">
             {R.suggestions.map((s) => (
               <li key={s.id} className="py-3">
@@ -4651,14 +4581,19 @@ function ReviewView({ state, today, onApply }) {
           <button onClick={() => { onApply?.(R.applyPatch); setApplied(true) }}
             className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-[#3d4a32] px-5 py-3.5 text-[15px] font-semibold text-[#f4f1e8] transition active:scale-[0.99]">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
-            Apply the coach's plan
+            Apply plan
           </button>
         </section>
-      ) : R.hasData ? (
-        <section className="mt-4 rounded-3xl border border-[#e6dfd0] bg-[#fbf9f3] p-5 text-center">
-          <p className="text-[14px] text-[#6b6857]">Your targets already match the plan — nothing to change. Keep executing.</p>
-        </section>
       ) : null}
+
+      {/* Quiet footer — hand your numbers to an outside AI for a second opinion */}
+      {R.hasData && (
+        <button onClick={() => setExportOpen(true)}
+          className="mt-6 flex w-full items-center justify-center gap-2 text-[13px] font-medium text-[#7d8a5f] active:opacity-70">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l1.9 4.6L18.5 9l-4.6 1.9L12 15.5l-1.9-4.6L5.5 9l4.6-1.4z" /></svg>
+          Export my numbers for an AI second opinion
+        </button>
+      )}
     </div>
   )
 }
